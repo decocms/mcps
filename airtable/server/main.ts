@@ -1,6 +1,7 @@
 import { type DefaultEnv, withRuntime } from "@decocms/runtime";
 import type { Registry } from "@decocms/mcps-shared/registry";
 import { serve } from "@decocms/mcps-shared/serve";
+import { oauthBrokerHardening } from "@decocms/mcps-shared/oauth-broker";
 import { z } from "zod";
 import { tools } from "./tools/index.ts";
 import { AIRTABLE_SCOPES } from "./constants.ts";
@@ -11,6 +12,7 @@ export type Env = DefaultEnv<typeof StateSchema, Registry>;
 
 const runtime = withRuntime<Env, typeof StateSchema>({
   oauth: {
+    ...oauthBrokerHardening(),
     mode: "PKCE",
     authorizationServer: "https://airtable.com",
     authorizationUrl: (callbackUrl) => {
