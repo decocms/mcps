@@ -28,7 +28,13 @@ import { cn } from "@decocms/ui/lib/utils.ts";
 import type { App } from "@modelcontextprotocol/ext-apps/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Link01, Trash01 } from "@untitledui/icons";
+import {
+  AlertTriangle,
+  Image01,
+  Link01,
+  Trash01,
+  XClose,
+} from "@untitledui/icons";
 import { useRef, useState } from "react";
 import { useMcpApp, useMcpState } from "@/context.tsx";
 import { EditProgress } from "./edit-progress.tsx";
@@ -44,6 +50,7 @@ import {
   type Loaded,
   modelName,
   type Publication,
+  type StillReference,
   type Version,
 } from "./api.ts";
 
@@ -899,6 +906,7 @@ function Composer({
 }) {
   const [request, setRequest] = useState("");
   const [model, setModel] = useState(data.defaultModel);
+  const [reference, setReference] = useState<StillReference | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const job = useJob({
     app,
@@ -906,6 +914,7 @@ function Composer({
     onDone: async (version) => {
       await onDone(version);
       setRequest("");
+      setReference(null);
     },
     onFailed: setFailure,
   });
@@ -917,6 +926,7 @@ function Composer({
         parentId: parent?.id ?? null,
         request,
         model,
+        referenceProductId: reference?.productId ?? null,
       }),
     onMutate: () => setFailure(null),
     onSuccess: ({ jobId }) => job.setJobId(jobId),
@@ -947,6 +957,13 @@ function Composer({
         onChange={(event) => setRequest(event.target.value)}
         placeholder="Ex.: alça mais fina, sem o regulador dourado"
         className="max-h-40 overflow-y-auto"
+        disabled={running}
+      />
+      <ReferencePicker
+        app={app}
+        productId={data.piece.productId}
+        reference={reference}
+        onChange={setReference}
         disabled={running}
       />
       {running ? (
@@ -982,6 +999,137 @@ function Composer({
         </Alert>
       )}
     </form>
+  );
+}
+
+/** Optional: another product's Still the model takes as an example, by its
+ *  storefront link. Most edits are text only, so it starts closed. */
+function ReferencePicker({
+  app,
+  productId,
+  reference,
+  onChange,
+  disabled,
+}: {
+  app: App;
+  productId: number;
+  reference: StillReference | null;
+  onChange: (reference: StillReference | null) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [link, setLink] = useState("");
+  const lookup = useMutation({
+    mutationFn: async () => {
+      const found = await callTool<StillReference>(app, "still_reference", {
+        link,
+      });
+      if (found.productId === productId) {
+        throw new Error("Escolha o Still de outra peça.");
+      }
+      return found;
+    },
+    onSuccess: (found) => {
+      onChange(found);
+      setLink("");
+      setOpen(false);
+    },
+  });
+
+  if (reference) {
+    return (
+      <div className="surface-inset flex items-center gap-3 rounded-lg p-2">
+        <img
+          src={reference.url}
+          alt=""
+          className="aspect-[4/5] w-10 shrink-0 rounded-md object-cover"
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm text-foreground">
+            {reference.name}
+          </span>
+          <span className="text-meta">Still de referência</span>
+        </div>
+        <IconButton
+          label="Tirar referência"
+          className="shrink-0"
+          disabled={disabled}
+          onClick={() => onChange(null)}
+        >
+          <XClose />
+        </IconButton>
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="self-start"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <Image01 />
+        Adicionar Still de referência
+      </Button>
+    );
+  }
+
+  const submit = () => {
+    if (link.trim() && !lookup.isPending) lookup.mutate();
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex gap-2">
+        <Input
+          autoFocus
+          value={link}
+          onChange={(event) => {
+            setLink(event.target.value);
+            lookup.reset();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              submit();
+            }
+            if (event.key === "Escape") setOpen(false);
+          }}
+          placeholder="Link da peça com o Still de referência"
+          aria-label="Link da peça com o Still de referência"
+          className="min-w-0 flex-1"
+          disabled={disabled}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled || !link.trim() || lookup.isPending}
+          onClick={submit}
+        >
+          {lookup.isPending && <Spinner size="2xs" />}
+          Usar
+        </Button>
+        <IconButton
+          label="Cancelar"
+          className="shrink-0"
+          onClick={() => {
+            setOpen(false);
+            setLink("");
+            lookup.reset();
+          }}
+        >
+          <XClose />
+        </IconButton>
+      </div>
+      {lookup.error && (
+        <p className="text-meta text-destructive">
+          {describeError(lookup.error)}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1204,6 +1352,7 @@ function VersionDetails({
     modelName(version.model),
     firstName(version.author),
     startedFrom,
+    version.reference ? `referência: ${version.reference.name}` : null,
   ].filter(Boolean);
 
   return (

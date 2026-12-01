@@ -21,6 +21,7 @@ import {
   type PieceSource,
   removeVersion,
   runEdit,
+  type StillReference,
   type Version,
 } from "../lib/edit.ts";
 import { checkStill, encodeStill } from "../lib/image.ts";
@@ -321,6 +322,47 @@ export const stillRepositionTool = (_env: Env) =>
     },
   });
 
+/** Another product's live Still, to give an edit as an example. */
+async function readReference(
+  env: Env,
+  productId: number,
+): Promise<StillReference> {
+  const piece = await loadPiece(env, productId);
+  if (!piece.still?.url) {
+    throw new Error(`${piece.name} has no Still to use as a reference`);
+  }
+  return { productId, name: piece.name, url: piece.still.url };
+}
+
+export const stillReferenceTool = (_env: Env) =>
+  createPrivateTool({
+    id: "still_reference",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: true,
+    },
+    description:
+      "Look up another product's Still to give an edit as an example (for instance the same cut in another color).",
+    inputSchema: z.object({ link: linkSchema }),
+    outputSchema: z.object({
+      productId: z.number(),
+      name: z.string(),
+      url: z.string(),
+    }),
+    execute: async ({ context, runtimeContext }) => {
+      const env = runtimeContext.env as Env;
+      currentUser(env);
+      const productId = productIdFromLink(context.link);
+      if (!productId) {
+        throw new Error(
+          "This link has no product id. Paste a product page link.",
+        );
+      }
+      return readReference(env, productId);
+    },
+  });
+
 export const stillEditStartTool = (_env: Env) =>
   createPrivateTool({
     id: "still_edit_start",
@@ -345,6 +387,13 @@ export const stillEditStartTool = (_env: Env) =>
         .max(2000)
         .describe("What to change, in the user's words"),
       model: z.string().optional(),
+      referenceProductId: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .default(null)
+        .describe("Another product whose Still the edit takes as an example"),
     }),
     outputSchema: z.object({ jobId: z.string(), versionId: z.string() }),
     execute: async ({ context, runtimeContext }) => {
@@ -356,7 +405,15 @@ export const stillEditStartTool = (_env: Env) =>
         throw new Error(`Model ${model} is not enabled for this editor`);
       }
       const store = storage(env);
-      const piece = await loadPiece(env, context.productId);
+      if (context.referenceProductId === context.productId) {
+        throw new Error("Pick another product's Still as the reference");
+      }
+      const [piece, reference] = await Promise.all([
+        loadPiece(env, context.productId),
+        context.referenceProductId
+          ? readReference(env, context.referenceProductId)
+          : null,
+      ]);
       const versionId = newId();
       const job = await startJob(
         store,
@@ -370,6 +427,7 @@ export const stillEditStartTool = (_env: Env) =>
             parentId: context.parentId,
             request: context.request,
             model,
+            reference,
             user,
             onPhase,
           }),
@@ -551,6 +609,7 @@ export const stillVersionDeleteTool = (_env: Env) =>
 export const stillTools = [
   stillEditorTool,
   stillLoadTool,
+  stillReferenceTool,
   stillEditStartTool,
   stillEditStatusTool,
   stillCreateStartTool,
