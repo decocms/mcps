@@ -62,12 +62,21 @@ export interface Version {
   targetWidth: number | null;
   /** Created versions: the garment generated with this one. */
   pairProductId?: number | null;
+  /** Another product's Still the edit was given as an example. */
+  reference?: StillReference | null;
   /** Created versions: the garment was reduced to fit the frame, so it is
    *  smaller than the pair's Still would ask for. */
   outOfPairScale?: boolean;
   check: StillCheck;
   author: { id: string; email: string; name: string | null };
   createdAt: string;
+}
+
+/** Another product's live Still, sent to the model as an example. */
+export interface StillReference {
+  productId: number;
+  name: string;
+  url: string;
 }
 
 const BACKGROUND_LINE: Record<Background, string> = {
@@ -81,7 +90,7 @@ const PROMPT = `You are a professional e-commerce product photographer and retou
 
 REFERENCES
 - Reference image 1: the current product photo of this {{piece}} on its own, FRONT view. This is the image to edit.
-- Reference images 2 and later: the real {{piece}} worn by a model. Use them only to check the real garment, never copy the person.
+{{example}}- Reference images {{photos}} and later: the real {{piece}} worn by a model. Use them only to check the real garment, never copy the person.
 
 TASK
 Edit reference image 1. Apply ONLY the change requested below and keep everything else exactly as it is: the cut and coverage, proportions, fabric texture, print scale and direction, color, hardware, the FRONT view and the framing. The result is ONE {{piece}} alone, whole, symmetric and centered.
@@ -99,16 +108,23 @@ PHOTO REQUIREMENTS
 - Background: {{background}}
 - Light retouching only: keep the real fabric texture and small natural folds. Photorealistic, sharp focus, e-commerce catalog quality.`;
 
+const EXAMPLE_LINE =
+  "- Reference image 2: an approved product photo of another garment, the example for the requested change. Take from it what the request asks for. Its color and print belong to the other garment: keep this {{piece}}'s color and print, as in reference image 1 and the model photos, unless the request says otherwise.\n";
+
 export function buildPrompt(args: {
   piece: keyof typeof PIECE_WORDS | null;
   request: string;
   facts?: Record<string, string>;
   background: Background;
+  /** Reference image 2 is another garment's approved Still. */
+  withExample?: boolean;
 }): string {
   const facts = Object.entries(args.facts ?? {})
     .filter(([, value]) => value?.trim())
     .map(([name, value]) => `- ${name.toUpperCase()}: ${value.trim()}`);
-  return PROMPT.replaceAll("{{piece}}", PIECE_WORDS[args.piece ?? "top"])
+  return PROMPT.replace("{{example}}", args.withExample ? EXAMPLE_LINE : "")
+    .replace("{{photos}}", args.withExample ? "3" : "2")
+    .replaceAll("{{piece}}", PIECE_WORDS[args.piece ?? "top"])
     .replace("{{request}}", args.request.trim())
     .replace(
       "{{facts}}",
@@ -189,6 +205,7 @@ export async function runEdit(args: {
   parentId: string | null;
   request: string;
   model: string;
+  reference?: StillReference | null;
   user: User;
   onPhase?: (phase: JobPhase) => Promise<void>;
 }): Promise<Version> {
@@ -253,12 +270,17 @@ export async function runEdit(args: {
     request: args.request,
     facts: source?.facts,
     background,
+    withExample: Boolean(args.reference),
   });
   await args.onPhase?.("generating");
   const output = await generateImage(env, {
     model: args.model,
     prompt,
-    references: [editUrl, ...piece.photos.slice(0, 2)],
+    references: [
+      editUrl,
+      ...(args.reference ? [args.reference.url] : []),
+      ...piece.photos.slice(0, 2),
+    ],
     shape: "4:5",
   });
   await args.onPhase?.("composing");
@@ -286,6 +308,7 @@ export async function runEdit(args: {
     prompt: args.request.trim(),
     model: args.model,
     base: editBase,
+    ...(args.reference ? { reference: args.reference } : {}),
     ...(before ? { beforePath } : {}),
     background,
     targetWidth,

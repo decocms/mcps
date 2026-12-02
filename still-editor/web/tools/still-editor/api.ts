@@ -26,6 +26,14 @@ export interface Version {
   pairProductId?: number | null;
   /** Created versions: smaller than the pair's Still asks, to fit the frame. */
   outOfPairScale?: boolean;
+  /** Another product's Still the edit was given as an example. */
+  reference?: StillReference | null;
+}
+
+export interface StillReference {
+  productId: number;
+  name: string;
+  url: string;
 }
 
 export interface Publication {
