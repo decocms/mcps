@@ -8,12 +8,16 @@ export const StateSchema = z.object({
   accountName: z.string().describe("VTEX account name"),
   appKey: z
     .string()
+    // Studio masks this field and never returns its value to clients.
+    .meta({ format: "password" })
     .optional()
     .describe(
       "VTEX App Key (required for private endpoints; not needed for public catalog searches)",
     ),
   appToken: z
     .string()
+    // Studio masks this field and never returns its value to clients.
+    .meta({ format: "password" })
     .optional()
     .describe(
       "VTEX App Token (required for private endpoints; not needed for public catalog searches)",
