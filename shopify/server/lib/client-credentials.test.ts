@@ -76,6 +76,16 @@ describe("getClientCredentialsToken", () => {
     });
   });
 
+  test("never sends the secret to a host that is not a myshopify.com store", async () => {
+    const { calls } = mockFetch(() => grant("minted-1"));
+    for (const host of ["shop.example.com", "localhost", ""]) {
+      await expect(getClientCredentialsToken(host, APP)).rejects.toThrow(
+        /myshopify\.com domain/,
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   test("reuses the token until five minutes before it expires, then asks again", async () => {
     let minted = 0;
     const { calls } = mockFetch(() => grant(`minted-${++minted}`));

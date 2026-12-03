@@ -171,6 +171,12 @@ export async function getClientCredentialsToken(
   credentials: ClientCredentials,
   now: () => number = Date.now,
 ): Promise<string> {
+  // The request carries the secret: it only ever goes to a Shopify store host.
+  if (!isMyshopifyDomain(shop)) {
+    throw new Error(
+      "Shopify client credentials grant needs the store's myshopify.com domain (e.g. my-store.myshopify.com).",
+    );
+  }
   const key = cacheKey(shop, credentials);
   const hit = cache.get(key);
   if (hit && hit.expiresAt > now()) return hit.token;
