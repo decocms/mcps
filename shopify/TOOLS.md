@@ -15,6 +15,8 @@ All tools below are selected (`[x]`). The `Tier` column just indicates expected 
 - **Auth:** single header `X-Shopify-Access-Token` (Admin API access token from a custom app).
   Fits our `MESH_REQUEST_CONTEXT.authorization` pattern, **but we also need the store domain** —
   see [Open questions](#open-questions).
+  How the token is obtained today (OAuth, a custom app's Client ID and Client secret, or a raw
+  token) is in the [README](./README.md#setup).
 - **Scopes:** the token only needs **read scopes** (`read_products`, `read_orders`,
   `read_customers`, …). Listed per domain below for the README.
 - **Rate limits:** cost-based bucket (1,000 points, restores 50/s on standard plans).

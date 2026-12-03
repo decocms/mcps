@@ -14,7 +14,11 @@ and scope map.
 
 ## Setup
 
-Connecting is a one-click **OAuth** flow — no manual token copying:
+There are two ways to connect: the **OAuth** flow below, or the
+[Client ID and Client secret](#custom-app-of-the-stores-own-organization-client-id--client-secret)
+of a custom app that the store's own organization created.
+
+OAuth is one click — no manual token copying:
 
 1. In the connection UI, start the OAuth flow. You'll land on a page asking for your
    store's `my-store.myshopify.com` domain.
@@ -24,7 +28,7 @@ Connecting is a one-click **OAuth** flow — no manual token copying:
    The connection refreshes itself automatically; you only re-run OAuth if the refresh token
    lapses or you revoke the app.
 
-There's no connection config to fill in. The Admin API version defaults to `2026-07`;
+An OAuth connection has no config to fill in. The Admin API version defaults to `2026-07`;
 override it per deployment with the `SHOPIFY_API_VERSION` env var.
 
 Default scopes requested: `read_products`, `read_orders`, `read_customers`,
@@ -46,6 +50,37 @@ fail with a clear ACCESS_DENIED hint. Orders older than 60 days additionally req
 The OAuth flow needs a **public Shopify Partner app**; its `SHOPIFY_CLIENT_ID`,
 `SHOPIFY_CLIENT_SECRET` and `SHOPIFY_TOKEN_SECRET` are provided as deploy secrets — see
 [`.github/workflows/SECRETS.md`](../.github/workflows/SECRETS.md).
+
+### Custom app of the store's own organization (Client ID + Client secret)
+
+Use this instead of OAuth when the store has its own custom app — for example to read orders
+older than 60 days: Shopify grants `read_all_orders` to an organization's own apps without
+review.
+
+1. In the [Dev Dashboard](https://dev.shopify.com/dashboard/) **of the organization that owns
+   the store**, create an app, set its scopes in a version and release it. This needs an
+   organization-level role (App developer, organization administrator or owner); store-level
+   roles don't open the Dev Dashboard.
+2. Install the app on the store.
+3. In the connection settings fill in **Store domain** (`my-store.myshopify.com`),
+   **Client ID** and **Client secret** (Dev Dashboard › app › Settings). The three go
+   together: the MCP mints a token only when both the Client ID and the Client secret are
+   set, and the store domain must be set on the connection itself.
+
+The MCP trades the pair for an Admin API token with Shopify's
+[client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant).
+The token lasts 24h and comes with no refresh token. The MCP keeps it in memory only, asks for
+a new one five minutes before it expires, and asks once more if Shopify answers `401`.
+
+- The grant only works when the app and the store belong to the **same Shopify organization**
+  and the app is installed on the store; otherwise Shopify answers `shop_not_permitted`.
+- The store domain must be the `myshopify.com` one, not a custom domain.
+- The scopes are those of the app's released version; `SHOPIFY_SCOPES` only applies to OAuth.
+  A tool whose scope the app lacks fails with the ACCESS_DENIED hint.
+- A connection authorized with OAuth keeps using OAuth: these fields are then ignored.
+- A Client ID without a Client secret is refused. A Client secret without a Client ID is
+  accepted only on a connection that has a raw Admin API token (an older custom app): the
+  token is used and this MCP does not use the secret.
 
 ### Protected customer data (required for the customer tools)
 
@@ -89,7 +124,7 @@ header) always wins.
 
 ```sh
 bun run check             # typecheck
-bun test                  # unit tests (credential resolution, retry/backoff, connection flattening)
+bun test                  # unit tests (credential resolution, client credentials grant, retry/backoff, connection flattening)
 bun run validate:queries  # validates every GraphQL document against the live Shopify schema
 ```
 
@@ -120,4 +155,14 @@ error is treated as transient. Legacy connections that used a raw Admin API toke
 `storeDomain` state field still work.
 
 A raw admin token in the `Authorization` header (no OAuth) is still accepted as a fallback,
-which is what the local-dev env vars use.
+which is what the local-dev env vars use. Only custom apps created before December 1, 2026
+can still use such a non-expiring token.
+
+Custom apps created in the Dev Dashboard have no token to copy, so a connection can carry
+the app's `clientId` and `clientSecret` (plus `storeDomain`) in its state instead, and the MCP
+mints the token itself (see [`server/lib/client-credentials.ts`](./server/lib/client-credentials.ts)).
+Credentials are resolved in this order: a sealed OAuth credential, then the Client ID and
+Client secret, then a raw token, then the local-dev env vars. The MCP mints only when both
+`clientId` and `clientSecret` are set, and then takes `storeDomain` from the connection's
+state alone. `clientSecret` is declared as a password field in the state schema, so Studio
+masks it.
