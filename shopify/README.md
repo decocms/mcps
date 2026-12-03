@@ -64,7 +64,8 @@ review.
 2. Install the app on the store.
 3. In the connection settings fill in **Store domain** (`my-store.myshopify.com`),
    **Client ID** and **Client secret** (Dev Dashboard › app › Settings). The three go
-   together: a Client ID or a Client secret on its own is refused.
+   together: the MCP mints a token only when both the Client ID and the Client secret are
+   set, and the store domain must be set on the connection itself.
 
 The MCP trades the pair for an Admin API token with Shopify's
 [client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant).
@@ -77,6 +78,9 @@ a new one five minutes before it expires, and asks once more if Shopify answers 
 - The scopes are those of the app's released version; `SHOPIFY_SCOPES` only applies to OAuth.
   A tool whose scope the app lacks fails with the ACCESS_DENIED hint.
 - A connection authorized with OAuth keeps using OAuth: these fields are then ignored.
+- A Client ID without a Client secret is refused. A Client secret without a Client ID is
+  accepted only on a connection that has a raw Admin API token (an older custom app): the
+  token is used and this MCP does not use the secret.
 
 ### Protected customer data (required for the customer tools)
 
@@ -158,5 +162,7 @@ Custom apps created in the Dev Dashboard have no token to copy, so a connection 
 the app's `clientId` and `clientSecret` (plus `storeDomain`) in its state instead, and the MCP
 mints the token itself (see [`server/lib/client-credentials.ts`](./server/lib/client-credentials.ts)).
 Credentials are resolved in this order: a sealed OAuth credential, then the Client ID and
-Client secret, then a raw token, then the local-dev env vars. `clientSecret` is declared as a
-password field in the state schema, so Studio masks it.
+Client secret, then a raw token, then the local-dev env vars. The MCP mints only when both
+`clientId` and `clientSecret` are set, and then takes `storeDomain` from the connection's
+state alone. `clientSecret` is declared as a password field in the state schema, so Studio
+masks it.

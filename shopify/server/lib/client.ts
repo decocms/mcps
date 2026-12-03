@@ -6,8 +6,8 @@
  *   1. OAuth: the connection Authorization header carries a sealed credential
  *      (`{ shop, token }`, AES-GCM) minted by the OAuth flow — both the store
  *      domain and the access token come from there.
- *   2. Client credentials: `clientId` + `clientSecret` + `storeDomain` in
- *      connection state. The token is minted on demand (see
+ *   2. Client credentials: `clientId` + `clientSecret` + `storeDomain`, all
+ *      three in connection state. The token is minted on demand (see
  *      client-credentials.ts) and a raw token in the header is ignored.
  *   3. Legacy token: a raw Admin API token in the Authorization header, paired
  *      with a `storeDomain` from connection state (pre-OAuth connections).
@@ -98,21 +98,26 @@ export function resolveCredentials(
     }
   }
 
-  // 2. Client credentials: the app's Client ID + secret mint the token. One of
-  //    the two alone is a configuration error (see assertValidCredentials),
-  //    never a silent fallback to the header token.
+  // 2. Client credentials: the app's Client ID + secret mint the token, and
+  //    only when both are set. A Client secret on its own is fine next to a
+  //    raw token: an older app keeps its fixed token, and its secret is stored
+  //    for other readers of the connection. A Client ID on its own, or a
+  //    Client secret with no raw token, is a configuration error (see
+  //    assertValidCredentials).
   const clientId = text(state.clientId);
   const clientSecret = text(state.clientSecret);
   const clientCredentials =
     clientId && clientSecret ? { clientId, clientSecret } : undefined;
   const incompleteClientCredentials =
-    Boolean(clientId) !== Boolean(clientSecret);
+    !clientCredentials && Boolean(clientId || (clientSecret && !rawAuth));
 
   // 3. Legacy: raw token in the header + storeDomain from state (or env).
+  //    With client credentials the domain is the connection's own or nothing:
+  //    a connection's secret only ever goes to the store that connection names.
   let storeDomain: { value: string; source: CredentialSource };
   if (state.storeDomain) {
     storeDomain = { value: state.storeDomain, source: "state" };
-  } else if (process.env.SHOPIFY_STORE_DOMAIN) {
+  } else if (!clientCredentials && process.env.SHOPIFY_STORE_DOMAIN) {
     storeDomain = { value: process.env.SHOPIFY_STORE_DOMAIN, source: "env" };
   } else {
     storeDomain = { value: "", source: "missing" };
@@ -152,7 +157,7 @@ export function assertValidCredentials(
   const where = toolId ? ` (tool=${toolId})` : "";
   if (creds.incompleteClientCredentials) {
     throw new Error(
-      `Shopify Client ID and Client secret must be set together${where} — fill in both in the connection settings, or clear both to connect with OAuth or an Admin API token.`,
+      `Shopify Client ID and Client secret must be set together${where} — fill in both in the connection settings. A Client secret on its own is only accepted on a connection that has an Admin API token.`,
     );
   }
   if (creds.clientCredentials) {
