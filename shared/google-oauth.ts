@@ -1,6 +1,11 @@
 /**
  * Shared Google OAuth configuration for all Google MCPs
  *
+ * The returned config includes the broker hardening from `./oauth-broker.ts`
+ * (redirect_uri pinned to decocms.com, sealed state/code), so this throws when
+ * OAUTH_STATE_SECRET is unset. On Workers, call it when building the runtime,
+ * not at module scope.
+ *
  * Usage:
  * ```ts
  * import { createGoogleOAuth } from "@decocms/mcps-shared/google-oauth";
@@ -13,6 +18,8 @@
  * });
  * ```
  */
+
+import { oauthBrokerHardening } from "./oauth-broker.ts";
 
 export interface GoogleOAuthConfig {
   /**
@@ -53,6 +60,7 @@ export function createGoogleOAuth(config: GoogleOAuthConfig) {
   const scopeString = config.scopes.join(" ");
 
   return {
+    ...oauthBrokerHardening(),
     mode: "PKCE" as const,
     authorizationServer: "https://accounts.google.com",
 

@@ -14,6 +14,7 @@
 
 import { withRuntime } from "@decocms/runtime";
 import type { Registry } from "@decocms/mcps-shared/registry";
+import { oauthBrokerHardening } from "@decocms/mcps-shared/oauth-broker";
 import { tools } from "./tools/index.ts";
 import { StateSchema, type Env } from "./types/env.ts";
 import { exchangeAuthCode, exchangeRefreshToken, SCOPES } from "./lib/oauth.ts";
@@ -53,6 +54,7 @@ function getRuntime(): Runtime {
   if (!runtime) {
     runtime = withRuntime<Env, typeof StateSchema, Registry>({
       oauth: {
+        ...oauthBrokerHardening(),
         mode: "PKCE",
         authorizationServer: "https://login.microsoftonline.com",
 

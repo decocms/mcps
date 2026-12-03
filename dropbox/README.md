@@ -46,6 +46,8 @@ Set via `bunx wrangler secret put`:
 ```bash
 DROPBOX_CLIENT_ID=<dropbox-app-key>
 DROPBOX_CLIENT_SECRET=<dropbox-app-secret>
+OAUTH_STATE_SECRET=<openssl rand -hex 32>   # seals OAuth state/code; required
+# EXTRA_ALLOWED_REDIRECT_HOSTS=studio.example.com   # optional, self-hosted Studio
 ```
 
 ### Running locally
