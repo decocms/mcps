@@ -2,13 +2,16 @@
  * Shopify Admin GraphQL client — credential resolution, endpoint building and
  * a retrying fetch wrapper.
  *
- * Credentials come from one of three places, in priority order:
+ * Credentials come from one of four places, in priority order:
  *   1. OAuth: the connection Authorization header carries a sealed credential
  *      (`{ shop, token }`, AES-GCM) minted by the OAuth flow — both the store
  *      domain and the access token come from there.
- *   2. Legacy token: a raw Admin API token in the Authorization header, paired
+ *   2. Client credentials: `clientId` + `clientSecret` + `storeDomain` in
+ *      connection state. The token is minted on demand (see
+ *      client-credentials.ts) and a raw token in the header is ignored.
+ *   3. Legacy token: a raw Admin API token in the Authorization header, paired
  *      with a `storeDomain` from connection state (pre-OAuth connections).
- *   3. Env vars (SHOPIFY_STORE_DOMAIN / SHOPIFY_ACCESS_TOKEN) for local dev.
+ *   4. Env vars (SHOPIFY_STORE_DOMAIN / SHOPIFY_ACCESS_TOKEN) for local dev.
  */
 import {
   DEFAULT_API_VERSION,
@@ -18,6 +21,11 @@ import {
 } from "../constants.ts";
 import type { ShopifyCredentials } from "../types/env.ts";
 import {
+  forgetClientCredentialsToken,
+  getClientCredentialsToken,
+  isMyshopifyDomain,
+} from "./client-credentials.ts";
+import {
   decryptCredential,
   getTokenSecret,
   type SealedCredential,
@@ -25,7 +33,13 @@ import {
 
 export type { ShopifyCredentials };
 
-type CredentialSource = "oauth" | "authorization" | "state" | "env" | "missing";
+type CredentialSource =
+  | "oauth"
+  | "client_credentials"
+  | "authorization"
+  | "state"
+  | "env"
+  | "missing";
 
 export interface ResolvedCredentials extends ShopifyCredentials {
   /** Where each credential value came from — useful for diagnosing missing config. */
@@ -33,11 +47,18 @@ export interface ResolvedCredentials extends ShopifyCredentials {
     storeDomain: CredentialSource;
     accessToken: CredentialSource;
   };
+  /** State carries only one of clientId / clientSecret: a configuration error. */
+  incompleteClientCredentials?: boolean;
 }
 
 export interface MeshRequestContext {
   authorization?: string | null;
-  state?: { storeDomain?: string };
+  state?: { storeDomain?: string; clientId?: string; clientSecret?: string };
+}
+
+/** Connection state is caller-supplied JSON: only a non-blank string counts. */
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 /**
@@ -77,7 +98,17 @@ export function resolveCredentials(
     }
   }
 
-  // 2. Legacy: raw token in the header + storeDomain from state (or env).
+  // 2. Client credentials: the app's Client ID + secret mint the token. One of
+  //    the two alone is a configuration error (see assertValidCredentials),
+  //    never a silent fallback to the header token.
+  const clientId = text(state.clientId);
+  const clientSecret = text(state.clientSecret);
+  const clientCredentials =
+    clientId && clientSecret ? { clientId, clientSecret } : undefined;
+  const incompleteClientCredentials =
+    Boolean(clientId) !== Boolean(clientSecret);
+
+  // 3. Legacy: raw token in the header + storeDomain from state (or env).
   let storeDomain: { value: string; source: CredentialSource };
   if (state.storeDomain) {
     storeDomain = { value: state.storeDomain, source: "state" };
@@ -88,7 +119,9 @@ export function resolveCredentials(
   }
 
   let accessToken: { value: string; source: CredentialSource };
-  if (rawAuth) {
+  if (clientCredentials) {
+    accessToken = { value: "", source: "client_credentials" };
+  } else if (rawAuth) {
     accessToken = { value: rawAuth, source: "authorization" };
   } else if (process.env.SHOPIFY_ACCESS_TOKEN) {
     accessToken = { value: process.env.SHOPIFY_ACCESS_TOKEN, source: "env" };
@@ -105,6 +138,10 @@ export function resolveCredentials(
       storeDomain: storeDomain.source,
       accessToken: accessToken.source,
     },
+    ...(clientCredentials ? { clientCredentials } : {}),
+    ...(incompleteClientCredentials
+      ? { incompleteClientCredentials: true }
+      : {}),
   };
 }
 
@@ -113,6 +150,24 @@ export function assertValidCredentials(
   toolId?: string,
 ): void {
   const where = toolId ? ` (tool=${toolId})` : "";
+  if (creds.incompleteClientCredentials) {
+    throw new Error(
+      `Shopify Client ID and Client secret must be set together${where} — fill in both in the connection settings, or clear both to connect with OAuth or an Admin API token.`,
+    );
+  }
+  if (creds.clientCredentials) {
+    if (!creds.storeDomain) {
+      throw new Error(
+        `Shopify storeDomain is missing${where} — set the store domain (e.g. my-store.myshopify.com) next to the Client ID and Client secret in the connection settings.`,
+      );
+    }
+    if (!isMyshopifyDomain(creds.storeDomain)) {
+      throw new Error(
+        `Shopify storeDomain must be the store's myshopify.com domain${where} when connecting with a Client ID and Client secret (e.g. my-store.myshopify.com, not a custom domain).`,
+      );
+    }
+    return;
+  }
   if (!creds.storeDomain) {
     throw new Error(
       `Shopify storeDomain is missing${where} — reconnect the MCP via OAuth, or for local dev set the SHOPIFY_STORE_DOMAIN env var (e.g. my-store.myshopify.com).`,
@@ -171,6 +226,12 @@ export async function shopifyGraphql<T = unknown>(
   const url = buildGraphqlUrl(creds);
   const where = toolId ? ` [tool=${toolId}]` : "";
 
+  const minted = creds.clientCredentials;
+  let accessToken = minted
+    ? await getClientCredentialsToken(creds.storeDomain, minted)
+    : creds.accessToken;
+  let reminted = false;
+
   let lastError: Error | null = null;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     let response: Response;
@@ -180,7 +241,7 @@ export async function shopifyGraphql<T = unknown>(
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
-          "X-Shopify-Access-Token": creds.accessToken,
+          "X-Shopify-Access-Token": accessToken,
         },
         body: JSON.stringify({ query, variables }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -196,10 +257,27 @@ export async function shopifyGraphql<T = unknown>(
     }
 
     if (!response.ok) {
+      // A minted token can be replaced or revoked before its 24h are up: ask
+      // for a new one, exactly once and without using up a retry. A second 401
+      // is a real refusal.
+      if (response.status === 401 && minted && !reminted) {
+        reminted = true;
+        await response.body?.cancel();
+        forgetClientCredentialsToken(creds.storeDomain, minted, accessToken);
+        accessToken = await getClientCredentialsToken(
+          creds.storeDomain,
+          minted,
+        );
+        attempt--;
+        continue;
+      }
       const bodyText = await response.text();
+      const tokenHint = minted
+        ? " Hint: the token minted from the Client ID and Client secret was refused — check that the app is still installed on the store and has the required read scopes."
+        : " Hint: check that the Admin API access token is valid and has the required read scopes.";
       const authHint =
         response.status === 401 || response.status === 403
-          ? " Hint: check that the Admin API access token is valid and has the required read scopes."
+          ? tokenHint
           : response.status === 404
             ? " Hint: a 404 usually means the store domain is wrong (expected my-store.myshopify.com)."
             : "";

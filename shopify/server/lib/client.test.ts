@@ -8,12 +8,14 @@ import {
   shopifyGraphql,
   toGid,
 } from "./client.ts";
+import { clearClientCredentialsTokens } from "./client-credentials.ts";
 import { encryptCredential } from "./token.ts";
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearClientCredentialsTokens();
   delete process.env.SHOPIFY_STORE_DOMAIN;
   delete process.env.SHOPIFY_ACCESS_TOKEN;
   delete process.env.SHOPIFY_TOKEN_SECRET;
@@ -123,6 +125,80 @@ describe("resolveCredentials", () => {
     expect(creds.accessToken).toBe("");
     expect(creds.sources.accessToken).toBe("missing");
   });
+
+  test("uses a Client ID and Client secret from state and ignores a raw header token", () => {
+    const creds = resolveCredentials({
+      authorization: "Bearer shpat_static",
+      state: {
+        storeDomain: "example-store",
+        clientId: " client-id-123 ",
+        clientSecret: " shpss_unit_test_secret ",
+      },
+    });
+    expect(creds.storeDomain).toBe("example-store.myshopify.com");
+    expect(creds.accessToken).toBe("");
+    expect(creds.clientCredentials).toEqual({
+      clientId: "client-id-123",
+      clientSecret: "shpss_unit_test_secret",
+    });
+    expect(creds.sources).toEqual({
+      storeDomain: "state",
+      accessToken: "client_credentials",
+    });
+    expect(creds.incompleteClientCredentials).toBeUndefined();
+  });
+
+  test("a sealed OAuth credential wins over a Client ID and Client secret in state", () => {
+    process.env.SHOPIFY_TOKEN_SECRET = "unit-test-secret";
+    const sealed = encryptCredential(
+      { shop: "oauth-store.myshopify.com", token: "shpat_oauth" },
+      "unit-test-secret",
+    );
+    const creds = resolveCredentials({
+      authorization: `Bearer ${sealed}`,
+      state: {
+        storeDomain: "example-store.myshopify.com",
+        clientId: "client-id-123",
+        clientSecret: "shpss_unit_test_secret",
+      },
+    });
+    expect(creds.storeDomain).toBe("oauth-store.myshopify.com");
+    expect(creds.accessToken).toBe("shpat_oauth");
+    expect(creds.clientCredentials).toBeUndefined();
+  });
+
+  test("keeps the raw-token path when the client fields are absent, blank or not strings", () => {
+    for (const fields of [
+      {},
+      { clientId: "", clientSecret: "   " },
+      { clientId: 123, clientSecret: null },
+    ]) {
+      const creds = resolveCredentials({
+        authorization: "Bearer shpat_static",
+        state: { storeDomain: "example-store.myshopify.com", ...fields } as {
+          storeDomain: string;
+        },
+      });
+      expect(creds.accessToken).toBe("shpat_static");
+      expect(creds.sources.accessToken).toBe("authorization");
+      expect(creds.clientCredentials).toBeUndefined();
+      expect(creds.incompleteClientCredentials).toBeUndefined();
+    }
+  });
+
+  test("flags a Client ID or a Client secret set alone", () => {
+    for (const fields of [
+      { clientId: "client-id-123" },
+      { clientSecret: "shpss_unit_test_secret" },
+    ]) {
+      const creds = resolveCredentials({
+        authorization: "Bearer shpat_static",
+        state: { storeDomain: "example-store.myshopify.com", ...fields },
+      });
+      expect(creds.incompleteClientCredentials).toBe(true);
+      expect(creds.clientCredentials).toBeUndefined();
+    }
+  });
 });
 
 describe("assertValidCredentials", () => {
@@ -138,6 +214,69 @@ describe("assertValidCredentials", () => {
     expect(() => assertValidCredentials(creds)).toThrow(
       /access token is missing/,
     );
+  });
+});
+
+describe("assertValidCredentials with a Client ID and Client secret", () => {
+  const PAIR = {
+    clientId: "client-id-123",
+    clientSecret: "shpss_unit_test_secret",
+  };
+
+  test("accepts the pair with a myshopify.com domain and no access token", () => {
+    const creds = resolveCredentials({
+      state: { storeDomain: "example-store.myshopify.com", ...PAIR },
+    });
+    expect(() => assertValidCredentials(creds)).not.toThrow();
+  });
+
+  test("rejects one of the two alone, even when a raw token is present", () => {
+    const creds = resolveCredentials({
+      authorization: "Bearer shpat_static",
+      state: {
+        storeDomain: "example-store.myshopify.com",
+        clientId: PAIR.clientId,
+      },
+    });
+    expect(() =>
+      assertValidCredentials(creds, "SHOPIFY_GET_SHOP_INFO"),
+    ).toThrow(/must be set together.*SHOPIFY_GET_SHOP_INFO/s);
+  });
+
+  test("needs a store domain", () => {
+    const creds = resolveCredentials({ state: { ...PAIR } });
+    expect(() => assertValidCredentials(creds)).toThrow(
+      /storeDomain is missing.*next to the Client ID and Client secret/s,
+    );
+  });
+
+  test("needs the myshopify.com domain, not a custom one", () => {
+    const creds = resolveCredentials({
+      state: { storeDomain: "shop.example.com", ...PAIR },
+    });
+    expect(() => assertValidCredentials(creds)).toThrow(
+      /must be the store's myshopify\.com domain/,
+    );
+  });
+
+  test("never names the secret in its errors", () => {
+    for (const state of [
+      { ...PAIR },
+      { storeDomain: "shop.example.com", ...PAIR },
+      {
+        storeDomain: "example-store.myshopify.com",
+        clientSecret: PAIR.clientSecret,
+      },
+    ]) {
+      let message = "";
+      try {
+        assertValidCredentials(resolveCredentials({ state }));
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).not.toBe("");
+      expect(message).not.toContain(PAIR.clientSecret);
+    }
   });
 });
 
@@ -277,5 +416,139 @@ describe("shopifyGraphql", () => {
     );
     await Bun.sleep(10);
     expect(calls).toHaveLength(1);
+  });
+});
+
+const MINTED = {
+  storeDomain: "example-store.myshopify.com",
+  accessToken: "",
+  clientCredentials: {
+    clientId: "client-id-123",
+    clientSecret: "shpss_unit_test_secret",
+  },
+};
+
+/** Routes the token endpoint and the GraphQL endpoint to separate handlers. */
+function mockShopify(handlers: {
+  grant: (n: number) => Response;
+  graphql: (n: number, token: string) => Response;
+}): { grants: number; tokens: string[] } {
+  const seen = { grants: 0, tokens: [] as string[] };
+  mockFetch((url, init) => {
+    if (url.endsWith("/admin/oauth/access_token")) {
+      return handlers.grant(++seen.grants);
+    }
+    const headers = init.headers as Record<string, string>;
+    seen.tokens.push(headers["X-Shopify-Access-Token"]);
+    return handlers.graphql(seen.tokens.length, seen.tokens.at(-1) ?? "");
+  });
+  return seen;
+}
+
+const granted = (n: number) =>
+  Response.json({
+    access_token: `minted-${n}`,
+    scope: "read_orders",
+    expires_in: 86399,
+  });
+
+describe("shopifyGraphql with a Client ID and Client secret", () => {
+  test("mints a token, sends it, and reuses it on the next call", async () => {
+    const seen = mockShopify({
+      grant: granted,
+      graphql: () => Response.json({ data: { ok: true } }),
+    });
+    await shopifyGraphql(MINTED, "{ ok }");
+    await shopifyGraphql(MINTED, "{ ok }");
+    expect(seen.grants).toBe(1);
+    expect(seen.tokens).toEqual(["minted-1", "minted-1"]);
+  });
+
+  test("on a 401 mints again once and retries with the new token", async () => {
+    const seen = mockShopify({
+      grant: granted,
+      graphql: (n) =>
+        n === 1
+          ? new Response("Invalid API key or access token", { status: 401 })
+          : Response.json({ data: { ok: true } }),
+    });
+    const data = await shopifyGraphql<{ ok: boolean }>(MINTED, "{ ok }");
+    expect(data.ok).toBe(true);
+    expect(seen.grants).toBe(2);
+    expect(seen.tokens).toEqual(["minted-1", "minted-2"]);
+
+    // The replacement is what later calls use.
+    await shopifyGraphql(MINTED, "{ ok }");
+    expect(seen.grants).toBe(2);
+    expect(seen.tokens).toEqual(["minted-1", "minted-2", "minted-2"]);
+  });
+
+  test("a second 401 fails without minting a third time", async () => {
+    const seen = mockShopify({
+      grant: granted,
+      graphql: () =>
+        new Response("Invalid API key or access token", { status: 401 }),
+    });
+    const error: Error = await shopifyGraphql(
+      MINTED,
+      "{ ok }",
+      {},
+      "SHOPIFY_X",
+    ).then(
+      () => new Error("expected the query to fail"),
+      (e) => e,
+    );
+    expect(error.message).toMatch(
+      /401.*SHOPIFY_X.*token minted from the Client ID and Client secret was refused/s,
+    );
+    expect(error.message).not.toContain("shpss_unit_test_secret");
+    expect(seen.grants).toBe(2);
+    expect(seen.tokens).toEqual(["minted-1", "minted-2"]);
+  });
+
+  test("minting again does not use up the 5xx retries", async () => {
+    const seen = mockShopify({
+      grant: granted,
+      graphql: (n) =>
+        n === 1
+          ? new Response("Invalid API key or access token", { status: 401 })
+          : n === 2
+            ? new Response("upstream error", { status: 502 })
+            : Response.json({ data: { ok: true } }),
+    });
+    const data = await shopifyGraphql<{ ok: boolean }>(MINTED, "{ ok }");
+    expect(data.ok).toBe(true);
+    expect(seen.grants).toBe(2);
+    expect(seen.tokens).toEqual(["minted-1", "minted-2", "minted-2"]);
+  });
+
+  test("a refused grant is the error, and no query is sent", async () => {
+    const seen = mockShopify({
+      grant: () =>
+        new Response('{"error":"shop_not_permitted"}', { status: 400 }),
+      graphql: () => Response.json({ data: { ok: true } }),
+    });
+    const error: Error = await shopifyGraphql(MINTED, "{ ok }").then(
+      () => new Error("expected the query to fail"),
+      (e) => e,
+    );
+    expect(error.message).toMatch(
+      /shop_not_permitted.*same Shopify organization/s,
+    );
+    expect(error.message).not.toContain("shpss_unit_test_secret");
+    expect(seen.tokens).toEqual([]);
+  });
+
+  test("a raw token is still sent as is and a 401 is not retried", async () => {
+    const seen = mockShopify({
+      grant: granted,
+      graphql: () =>
+        new Response("Invalid API key or access token", { status: 401 }),
+    });
+    await expect(shopifyGraphql(CREDS, "{ ok }")).rejects.toThrow(
+      /401.*check that the Admin API access token/s,
+    );
+    expect(seen.grants).toBe(0);
+    expect(seen.tokens).toEqual(["shpat_test"]);
   });
 });
