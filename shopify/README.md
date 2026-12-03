@@ -67,7 +67,8 @@ review.
    together: the MCP mints a token only when both the Client ID and the Client secret are
    set, and the store domain must be set on the connection itself.
 
-The MCP trades the pair for an Admin API token with Shopify's
+There is no authorization step: once the three fields are saved, the connection works. The
+MCP trades the pair for an Admin API token with Shopify's
 [client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant).
 The token lasts 24h and comes with no refresh token. The MCP keeps it in memory only, asks for
 a new one five minutes before it expires, and asks once more if Shopify answers `401`.
@@ -166,3 +167,10 @@ Client secret, then a raw token, then the local-dev env vars. The MCP mints only
 `clientId` and `clientSecret` are set, and then takes `storeDomain` from the connection's
 state alone. `clientSecret` is declared as a password field in the state schema, so Studio
 masks it.
+
+A request that authenticates this way has no `Authorization` header, and the runtime answers
+an OAuth challenge (`401`) to any `/mcp` request without one. So the server lets a request
+past that challenge when its connection state carries all three of a `myshopify.com` store
+domain, a Client ID and a Client secret (see
+[`server/lib/client-credentials-access.ts`](./server/lib/client-credentials-access.ts)). A
+request with only some of them, or none, still gets the challenge.
