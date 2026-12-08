@@ -20,7 +20,7 @@ export interface Version {
   imageUrl: string;
   /** What the edit started from; absent on versions made before it was kept.
    *  "created": generated from the product photos. */
-  base?: "version" | "original" | "store" | "created";
+  base?: "version" | "original" | "store" | "reference" | "created";
   beforeUrl: string | null;
   /** Created versions: the garment generated with this one. */
   pairProductId?: number | null;

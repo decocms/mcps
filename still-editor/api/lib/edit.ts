@@ -43,9 +43,15 @@ export interface PieceSource {
   targetWidth?: number | null;
 }
 
-/** What an edit started from: a previous version, the original generation or
- *  the live Still; "created" is a Still generated from the product photos. */
-export type EditBase = "version" | "original" | "store" | "created";
+/** What an edit started from: a previous version, the original generation,
+ *  the live Still, or another product's Still recolored ("reference");
+ *  "created" is a Still generated from the product photos. */
+export type EditBase =
+  | "version"
+  | "original"
+  | "store"
+  | "reference"
+  | "created";
 
 export interface Version {
   id: string;
@@ -108,6 +114,33 @@ PHOTO REQUIREMENTS
 - Background: {{background}}
 - Light retouching only: keep the real fabric texture and small natural folds. Photorealistic, sharp focus, e-commerce catalog quality.`;
 
+/** The reference Still is the image edited: its garment keeps its cut and
+ *  takes this product's color and print. */
+const RECOLOR_PROMPT = `You are a professional e-commerce product photographer and retoucher specialized in swimwear.
+
+REFERENCES
+- Reference image 1: an approved product photo of ANOTHER {{piece}}, FRONT view. This is the image to edit. Its garment has exactly the cut and construction this product needs.
+- Reference images 2 and later: the real {{piece}} of this product, worn by a model. Take from them ONLY its color, print and fabric surface. Never copy the person, the pose or the cut you see on the body.
+
+TASK
+Edit reference image 1 so the garment is this product: repaint it in this product's color and print, exactly as in the model photos and the PRODUCT FACTS. Keep everything else of reference image 1 exactly as it is: the cut and coverage, proportions, seams, center detail, straps, hardware, the FRONT view and the framing. Replace its backdrop with the background below. The result is ONE {{piece}} alone, whole, symmetric and centered.
+
+ALSO
+{{request}}
+
+PRODUCT FACTS
+{{facts}}
+
+PHOTO REQUIREMENTS
+- Show only the garment. No model, no body, no skin, no hair, no mannequin, no hanger, no props, no text.
+- Invisible/ghost mannequin style, FRONT view.
+- Lighting: as in reference image 1, without changing this product's fabric color.
+- Background: {{background}}
+- Photorealistic, sharp focus, e-commerce catalog quality.`;
+
+/** Facts about the garment's look: its shape comes from the reference. */
+const RECOLOR_FACTS = ["color", "fabric"];
+
 const EXAMPLE_LINE =
   "- Reference image 2: an approved product photo of another garment, the example for the requested change. Take from it what the request asks for. Its color and print belong to the other garment: keep this {{piece}}'s color and print, as in reference image 1 and the model photos, unless the request says otherwise.\n";
 
@@ -118,14 +151,24 @@ export function buildPrompt(args: {
   background: Background;
   /** Reference image 2 is another garment's approved Still. */
   withExample?: boolean;
+  /** Reference image 1 is another garment's Still, recolored as this one. */
+  recolor?: boolean;
 }): string {
   const facts = Object.entries(args.facts ?? {})
+    .filter(([name]) => !args.recolor || RECOLOR_FACTS.includes(name))
     .filter(([, value]) => value?.trim())
     .map(([name, value]) => `- ${name.toUpperCase()}: ${value.trim()}`);
-  return PROMPT.replace("{{example}}", args.withExample ? EXAMPLE_LINE : "")
-    .replace("{{photos}}", args.withExample ? "3" : "2")
+  const request = args.request.trim();
+  const template = args.recolor
+    ? RECOLOR_PROMPT.replace(
+        "{{request}}",
+        request || "Nothing else: only the color and print change.",
+      )
+    : PROMPT.replace("{{example}}", args.withExample ? EXAMPLE_LINE : "")
+        .replace("{{photos}}", args.withExample ? "3" : "2")
+        .replace("{{request}}", request);
+  return template
     .replaceAll("{{piece}}", PIECE_WORDS[args.piece ?? "top"])
-    .replace("{{request}}", args.request.trim())
     .replace(
       "{{facts}}",
       facts.length
@@ -206,6 +249,8 @@ export async function runEdit(args: {
   request: string;
   model: string;
   reference?: StillReference | null;
+  /** Edit the reference Still, in this product's color and print. */
+  recolor?: boolean;
   user: User;
   onPhase?: (phase: JobPhase) => Promise<void>;
 }): Promise<Version> {
@@ -226,13 +271,28 @@ export async function runEdit(args: {
     ? boxWidth(stillBox(currentPixels, plate))
     : null;
 
-  // The image the model edits: the previous version's model output, the
-  // original generation, or (no generation stored) the live Still.
+  // The image the model edits: the reference Still to recolor, the previous
+  // version's model output, the original generation, or (no generation
+  // stored) the live Still.
   let background: Background;
   let editUrl: string;
   let editBase: EditBase;
   let before: Uint8Array | null;
-  if (parentId) {
+  const recolorFrom = args.recolor ? args.reference : null;
+  if (recolorFrom) {
+    // This product's color decides the background, not the reference's.
+    targetWidth ??= source?.targetWidth ?? null;
+    background =
+      source?.background ??
+      (currentPixels && isLightGarment(currentPixels, plate)
+        ? "grey"
+        : "white");
+    editUrl = recolorFrom.url;
+    editBase = "reference";
+    before = await encodeStill(
+      await decodeImage(await fetchBytes(recolorFrom.url)),
+    );
+  } else if (parentId) {
     const parent = await store.getJson<Version>(
       `${base}/versions/${parentId}.json`,
     );
@@ -271,6 +331,7 @@ export async function runEdit(args: {
     facts: source?.facts,
     background,
     withExample: Boolean(args.reference),
+    recolor: Boolean(recolorFrom),
   });
   await args.onPhase?.("generating");
   const output = await generateImage(env, {
@@ -278,7 +339,7 @@ export async function runEdit(args: {
     prompt,
     references: [
       editUrl,
-      ...(args.reference ? [args.reference.url] : []),
+      ...(args.reference && !recolorFrom ? [args.reference.url] : []),
       ...piece.photos.slice(0, 2),
     ],
     shape: "4:5",
@@ -304,7 +365,7 @@ export async function runEdit(args: {
   const version: Version = {
     id: versionId,
     productId: piece.productId,
-    parentId,
+    parentId: recolorFrom ? null : parentId,
     prompt: args.request.trim(),
     model: args.model,
     base: editBase,

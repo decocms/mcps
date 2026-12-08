@@ -373,7 +373,7 @@ export const stillEditStartTool = (_env: Env) =>
       openWorldHint: true,
     },
     description:
-      "Start an edit of a product's Still from the original or from a previous version. Returns a job to poll with still_edit_status (an edit takes up to a few minutes).",
+      "Start an edit of a product's Still from the original, a previous version, or another product's Still recolored as this one. Returns a job to poll with still_edit_status (an edit takes up to a few minutes).",
     inputSchema: z.object({
       productId: z.number().int().positive(),
       parentId: z
@@ -383,9 +383,11 @@ export const stillEditStartTool = (_env: Env) =>
         .describe("Version to edit; null edits the original"),
       request: z
         .string()
-        .min(3)
         .max(2000)
-        .describe("What to change, in the user's words"),
+        .default("")
+        .describe(
+          "What to change, in the user's words; optional with recolorReference",
+        ),
       model: z.string().optional(),
       referenceProductId: z
         .number()
@@ -394,6 +396,12 @@ export const stillEditStartTool = (_env: Env) =>
         .nullable()
         .default(null)
         .describe("Another product whose Still the edit takes as an example"),
+      recolorReference: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Edit the reference Still itself, in this product's color and print, instead of this product's Still",
+        ),
     }),
     outputSchema: z.object({ jobId: z.string(), versionId: z.string() }),
     execute: async ({ context, runtimeContext }) => {
@@ -405,6 +413,12 @@ export const stillEditStartTool = (_env: Env) =>
         throw new Error(`Model ${model} is not enabled for this editor`);
       }
       const store = storage(env);
+      if (context.recolorReference && !context.referenceProductId) {
+        throw new Error("Pick the reference Still to recolor");
+      }
+      if (!context.recolorReference && context.request.trim().length < 3) {
+        throw new Error("Say what to change");
+      }
       if (context.referenceProductId === context.productId) {
         throw new Error("Pick another product's Still as the reference");
       }
@@ -428,6 +442,7 @@ export const stillEditStartTool = (_env: Env) =>
             request: context.request,
             model,
             reference,
+            recolor: context.recolorReference,
             user,
             onPhase,
           }),
