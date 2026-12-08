@@ -23,6 +23,7 @@ import {
 } from "@decocms/ui/components/select.tsx";
 import { toast } from "@decocms/ui/components/sonner.tsx";
 import { Spinner } from "@decocms/ui/components/spinner.tsx";
+import { Switch } from "@decocms/ui/components/switch.tsx";
 import { Textarea } from "@decocms/ui/components/textarea.tsx";
 import { cn } from "@decocms/ui/lib/utils.ts";
 import type { App } from "@modelcontextprotocol/ext-apps/react";
@@ -907,6 +908,7 @@ function Composer({
   const [request, setRequest] = useState("");
   const [model, setModel] = useState(data.defaultModel);
   const [reference, setReference] = useState<StillReference | null>(null);
+  const [recolor, setRecolor] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const job = useJob({
     app,
@@ -915,6 +917,7 @@ function Composer({
       await onDone(version);
       setRequest("");
       setReference(null);
+      setRecolor(false);
     },
     onFailed: setFailure,
   });
@@ -927,6 +930,7 @@ function Composer({
         request,
         model,
         referenceProductId: reference?.productId ?? null,
+        recolorReference: recolor,
       }),
     onMutate: () => setFailure(null),
     onSuccess: ({ jobId }) => job.setJobId(jobId),
@@ -934,18 +938,21 @@ function Composer({
   });
 
   const running = start.isPending || job.jobId !== null;
-  const base = parent
-    ? "Edita a versão selecionada"
-    : data.hasSource
-      ? "Edita a geração original"
-      : "Edita o Still atual";
+  const ready = recolor || request.trim().length >= 3;
+  const base = recolor
+    ? "Parte do Still de referência e troca a cor pela desta peça"
+    : parent
+      ? "Edita a versão selecionada"
+      : data.hasSource
+        ? "Edita a geração original"
+        : "Edita o Still atual";
 
   return (
     <form
       className="surface flex flex-col gap-3 p-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (request.trim().length >= 3 && !running) start.mutate();
+        if (ready && !running) start.mutate();
       }}
     >
       <label htmlFor="request" className="text-sm font-medium text-foreground">
@@ -955,7 +962,11 @@ function Composer({
         id="request"
         value={request}
         onChange={(event) => setRequest(event.target.value)}
-        placeholder="Ex.: alça mais fina, sem o regulador dourado"
+        placeholder={
+          recolor
+            ? "Opcional. Ex.: manter o nó no centro"
+            : "Ex.: alça mais fina, sem o regulador dourado"
+        }
         className="max-h-40 overflow-y-auto"
         disabled={running}
       />
@@ -963,7 +974,12 @@ function Composer({
         app={app}
         productId={data.piece.productId}
         reference={reference}
-        onChange={setReference}
+        onChange={(next) => {
+          setReference(next);
+          if (!next) setRecolor(false);
+        }}
+        recolor={recolor}
+        onRecolorChange={setRecolor}
         disabled={running}
       />
       {running ? (
@@ -984,11 +1000,7 @@ function Composer({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="submit"
-          variant="special"
-          disabled={running || request.trim().length < 3}
-        >
+        <Button type="submit" variant="special" disabled={running || !ready}>
           {running && <Spinner size="2xs" />}
           {running ? "Gerando" : "Gerar"}
         </Button>
@@ -1009,12 +1021,17 @@ function ReferencePicker({
   productId,
   reference,
   onChange,
+  recolor,
+  onRecolorChange,
   disabled,
 }: {
   app: App;
   productId: number;
   reference: StillReference | null;
   onChange: (reference: StillReference | null) => void;
+  /** The reference is the image edited, in this product's color. */
+  recolor: boolean;
+  onRecolorChange: (recolor: boolean) => void;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -1049,6 +1066,20 @@ function ReferencePicker({
             {reference.name}
           </span>
           <span className="text-meta">Still de referência</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Switch
+            id="recolor-reference"
+            checked={recolor}
+            onCheckedChange={onRecolorChange}
+            disabled={disabled}
+          />
+          <label
+            htmlFor="recolor-reference"
+            className="text-sm text-foreground"
+          >
+            Usar como base
+          </label>
         </div>
         <IconButton
           label="Tirar referência"
@@ -1228,7 +1259,8 @@ function Versions({
             >
               {version.base === "created"
                 ? "Criado a partir das fotos"
-                : version.prompt}
+                : version.prompt ||
+                  `Cor desta peça sobre ${version.reference?.name ?? "a referência"}`}
             </span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-meta">{formatWhen(version.createdAt)}</span>
@@ -1343,16 +1375,20 @@ function VersionDetails({
         ? "sobre a geração original"
         : version.base === "store"
           ? "sobre o Still da loja"
-          : version.parentId
-            ? parent
-              ? `sobre a versão de ${formatWhen(parent.createdAt)}`
-              : "sobre uma versão apagada"
-            : null;
+          : version.base === "reference"
+            ? `sobre o Still de ${version.reference?.name ?? "outra peça"}`
+            : version.parentId
+              ? parent
+                ? `sobre a versão de ${formatWhen(parent.createdAt)}`
+                : "sobre uma versão apagada"
+              : null;
   const facts = [
     modelName(version.model),
     firstName(version.author),
     startedFrom,
-    version.reference ? `referência: ${version.reference.name}` : null,
+    version.reference && version.base !== "reference"
+      ? `referência: ${version.reference.name}`
+      : null,
   ].filter(Boolean);
 
   return (

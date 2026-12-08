@@ -21,4 +21,20 @@ describe("buildPrompt", () => {
     expect(prompt).toContain("Reference images 3 and later");
     expect(prompt).not.toContain("{{");
   });
+
+  test("recoloring edits the reference Still in this product's color only", () => {
+    const prompt = buildPrompt({
+      ...args,
+      request: " ",
+      recolor: true,
+      facts: { color: "vermelho", shape: "nó central", fabric: "liso" },
+    });
+    expect(prompt).toContain(
+      "Reference image 1: an approved product photo of ANOTHER swim top",
+    );
+    expect(prompt).toContain("- COLOR: vermelho\n- FABRIC: liso");
+    expect(prompt).not.toContain("nó central");
+    expect(prompt).toContain("only the color and print change");
+    expect(prompt).not.toContain("{{");
+  });
 });
