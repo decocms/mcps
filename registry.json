@@ -5796,6 +5796,55 @@
     }
   },
   {
+    "id": "webflow/webflow-mcp",
+    "title": "Webflow",
+    "description": "Webflow's official remote MCP server — manage sites, pages, CMS collections and items, styles, and assets in your Webflow sites from AI agents.",
+    "is_public": true,
+    "_meta": {
+      "mcp.mesh": {
+        "verified": true,
+        "friendly_name": "Webflow",
+        "short_description": "Webflow's official remote MCP server for sites, pages, CMS, and styles",
+        "owner": "webflow",
+        "has_remote": true,
+        "has_oauth": false,
+        "tags": [
+          "webflow",
+          "website-builder",
+          "cms",
+          "no-code",
+          "design",
+          "pages",
+          "seo",
+          "landing-pages"
+        ],
+        "categories": [
+          "CMS"
+        ],
+        "readme": "Webflow's official remote MCP server. Connect AI agents to your Webflow sites with OAuth: during sign-in you choose which sites or workspaces the agent may access. Through Webflow's Data API the agent can list sites and pages, edit page content and SEO settings, manage CMS collections, fields, and items, update styles, variables, and components, organize assets, and publish changes. A few capabilities (visual snapshots, reading the current selection, navigating the canvas) also need the Webflow Designer open with the Webflow MCP Bridge App, which installs automatically on first authorization. Served from Webflow's hosted endpoint (mcp.webflow.com). Ideal for founders and marketers who want to update landing pages, blog posts, and site copy from a conversation."
+      }
+    },
+    "server": {
+      "name": "webflow-mcp",
+      "title": "Webflow",
+      "description": "Webflow's official remote MCP server — manage sites, pages, CMS collections and items, styles, and assets in your Webflow sites from AI agents.",
+      "icons": [
+        {
+          "src": "https://cdn.prod.website-files.com/686294e263eb7e215bd232f7/686d53d0446d4237b2f38c5f_webclip.png"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "HTTP",
+          "url": "https://mcp.webflow.com/mcp",
+          "name": "webflow-mcp",
+          "title": "Webflow",
+          "description": "Webflow's official remote MCP server — manage sites, pages, CMS collections and items, styles, and assets in your Webflow sites from AI agents."
+        }
+      ]
+    }
+  },
+  {
     "id": "wix/wix-mcp",
     "title": "Wix",
     "description": "Build and manage websites through natural language with Wix's powerful CMS. Create pages, manage content, customize designs, and handle e-commerce operations.",
@@ -5841,6 +5890,55 @@
           "name": "wix-mcp",
           "title": "Wix",
           "description": "Build and manage websites through natural language with Wix's powerful CMS. Create pages, manage content, customize designs, and handle e-commerce operations."
+        }
+      ]
+    }
+  },
+  {
+    "id": "wordpress/wordpress-mcp",
+    "title": "WordPress.com",
+    "description": "WordPress.com's official remote MCP server — read and manage posts, pages, media, comments, and site settings on your WordPress.com sites from AI agents.",
+    "is_public": true,
+    "_meta": {
+      "mcp.mesh": {
+        "verified": true,
+        "friendly_name": "WordPress.com",
+        "short_description": "WordPress.com's official remote MCP server for posts, pages, media, and sites",
+        "owner": "wordpress",
+        "has_remote": true,
+        "has_oauth": false,
+        "tags": [
+          "wordpress",
+          "wordpress.com",
+          "cms",
+          "blogging",
+          "website-builder",
+          "posts",
+          "pages",
+          "media"
+        ],
+        "categories": [
+          "CMS"
+        ],
+        "readme": "WordPress.com's official remote MCP server, hosted by Automattic. Connect AI agents to the WordPress.com sites you manage with OAuth 2.1 (no API keys or client secrets). At sign-in you pick the access level: Read only, Full access (read and write tools), or keep your existing settings; tool access is shared by all connected clients and can be changed later in your WordPress.com MCP settings. The agent can read site details, stats, and content, and with write access create and edit posts and pages, manage media and comments, and update site settings. Which tools are available depends on your account's MCP settings, the site's plan, and your role on the site. Works with sites hosted on WordPress.com, not self-hosted WordPress installs."
+      }
+    },
+    "server": {
+      "name": "wordpress-mcp",
+      "title": "WordPress.com",
+      "description": "WordPress.com's official remote MCP server — read and manage posts, pages, media, comments, and site settings on your WordPress.com sites from AI agents.",
+      "icons": [
+        {
+          "src": "https://s1.wp.com/i/webclip.png"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "HTTP",
+          "url": "https://public-api.wordpress.com/wpcom/v2/mcp/v1",
+          "name": "wordpress-mcp",
+          "title": "WordPress.com",
+          "description": "WordPress.com's official remote MCP server — read and manage posts, pages, media, comments, and site settings on your WordPress.com sites from AI agents."
         }
       ]
     }

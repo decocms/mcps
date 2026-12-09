@@ -1,0 +1,20 @@
+{
+  "scopeName": "wordpress",
+  "name": "wordpress-mcp",
+  "friendlyName": "WordPress.com",
+  "connection": {
+    "type": "HTTP",
+    "url": "https://public-api.wordpress.com/wpcom/v2/mcp/v1"
+  },
+  "description": "WordPress.com's official remote MCP server — read and manage posts, pages, media, comments, and site settings on your WordPress.com sites from AI agents.",
+  "icon": "https://s1.wp.com/i/webclip.png",
+  "unlisted": false,
+  "official": true,
+  "metadata": {
+    "categories": ["CMS"],
+    "official": true,
+    "tags": ["wordpress", "wordpress.com", "cms", "blogging", "website-builder", "posts", "pages", "media"],
+    "short_description": "WordPress.com's official remote MCP server for posts, pages, media, and sites",
+    "mesh_description": "WordPress.com's official remote MCP server, hosted by Automattic. Connect AI agents to the WordPress.com sites you manage with OAuth 2.1 (no API keys or client secrets). At sign-in you pick the access level: Read only, Full access (read and write tools), or keep your existing settings; tool access is shared by all connected clients and can be changed later in your WordPress.com MCP settings. The agent can read site details, stats, and content, and with write access create and edit posts and pages, manage media and comments, and update site settings. Which tools are available depends on your account's MCP settings, the site's plan, and your role on the site. Works with sites hosted on WordPress.com, not self-hosted WordPress installs."
+  }
+}
