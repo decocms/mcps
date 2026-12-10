@@ -2,10 +2,13 @@
  * Media upload, from a public HTTPS URL or from base64.
  */
 import { z } from "zod";
+import {
+  BodyTooLargeError,
+  MAX_BODY_BYTES as MAX_BYTES,
+  readBodyLimited,
+} from "../lib/body.ts";
 import { createWpTool } from "../lib/tool.ts";
 import { assertSafeUrl } from "../lib/url-guard.ts";
-
-const MAX_BYTES = 25 * 1024 * 1024;
 
 interface WpMedia {
   id: number;
@@ -16,7 +19,13 @@ interface WpMedia {
 }
 
 function fileNameFrom(url: URL, mimeType: string): string {
-  const last = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  const encoded = url.pathname.split("/").pop() ?? "";
+  let last = encoded;
+  try {
+    last = decodeURIComponent(encoded);
+  } catch {
+    // Malformed escapes such as %zz: keep the name as it is.
+  }
   if (/\.[a-z0-9]{2,5}$/i.test(last)) return last;
   const extension = mimeType.split("/")[1]?.split(/[+;]/)[0] || "bin";
   return `${last || "upload"}.${extension}`;
@@ -40,12 +49,14 @@ async function download(
     throw new Error(
       `Could not download the media URL: HTTP ${response.status}.`,
     );
-  if (Number(response.headers.get("content-length")) > MAX_BYTES) {
-    throw new Error(`Media is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_BYTES)
-    throw new Error(`Media is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+  // Counts decoded bytes and stops at the cap: a small gzip body can expand
+  // far past it, and Content-Length only gives the compressed size.
+  const bytes = await readBodyLimited(response, MAX_BYTES).catch((error) => {
+    if (error instanceof BodyTooLargeError) {
+      throw new Error(`Media is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+    }
+    throw error;
+  });
   const mimeType = (
     response.headers.get("content-type") ?? "application/octet-stream"
   )

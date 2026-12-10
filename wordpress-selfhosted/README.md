@@ -35,13 +35,23 @@ the configured host.
 | `WORDPRESS_GET_SITE_INFO` | Title, tagline, URL, WordPress version (if exposed), user role, application passwords enabled, active theme / block theme, front page, page builder. |
 | `WORDPRESS_LIST_CONTENT` | List or search pages or posts (id, title, status, link, modified). |
 | `WORDPRESS_GET_CONTENT` | Read a page or post: raw (`context=edit`) and rendered content, excerpt, meta, page builder. |
-| `WORDPRESS_UPDATE_CONTENT` | Update title, content, excerpt or status. Status is unchanged unless passed. Content edits are refused on Elementor and Divi pages. |
+| `WORDPRESS_UPDATE_CONTENT` | Update title, content or excerpt, or move back to draft/pending; never publishes. Content edits are refused on Elementor and Divi pages, and when the site cannot be checked for them (see below). |
 | `WORDPRESS_PUBLISH_CONTENT` | Publish a page or post. |
 | `WORDPRESS_CREATE_DRAFT` | Create a page or post, always as a draft. |
 | `WORDPRESS_UPLOAD_MEDIA` | Upload media from a public HTTPS URL or base64; returns id and URL. |
 | `WORDPRESS_UPDATE_SITE_IDENTITY` | Change the site title and tagline (Administrator only). |
 | `WORDPRESS_LIST_TEMPLATES` | List block theme templates or template parts. |
 | `WORDPRESS_GET_TEMPLATE` | Read one template's block markup. |
+
+Page builders: content edits are refused when the page carries Elementor
+(meta, template or markup) or Divi (`et_pb_` shortcodes, `divi/` blocks)
+markers; when Elementor is active (plugin list, or the homepage generator tag
+for users who cannot list plugins) and the page has no Elementor meta, because
+Elementor only exposes that meta in REST since early 2025; and when neither the
+plugin list nor the homepage can be read.
+
+Responses are read as streams and capped at 25 MB of decoded data (media
+downloads and WordPress responses); the homepage is read up to 1 MB.
 
 WordPress errors are returned with their HTTP status, code and message
 (trimmed), plus a one-line hint: application passwords disabled, wrong or

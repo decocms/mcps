@@ -2,9 +2,12 @@
  * Site-level tools: what the site is, and its title and tagline.
  */
 import { z } from "zod";
-import { buildersFromSite, pageBuilderName } from "../lib/page-builder.ts";
+import {
+  buildersFromSite,
+  pageBuilderName,
+  readSiteSignals,
+} from "../lib/page-builder.ts";
 import { createWpTool } from "../lib/tool.ts";
-import { WordPressError, type WpClient } from "../lib/wp.ts";
 
 interface RestIndex {
   name?: string;
@@ -16,42 +19,6 @@ interface RestIndex {
   page_for_posts?: number;
   namespaces?: string[];
   authentication?: Record<string, unknown>;
-}
-
-interface Theme {
-  stylesheet?: string;
-  template?: string;
-  name?: { rendered?: string } | string;
-  version?: string;
-  is_block_theme?: boolean;
-}
-
-/** Runs an optional lookup; a permission error just means "not visible to this user". */
-async function optional<T>(run: () => Promise<T>): Promise<T | null> {
-  try {
-    return await run();
-  } catch (error) {
-    if (
-      error instanceof WordPressError &&
-      [401, 403, 404].includes(error.status)
-    )
-      return null;
-    throw error;
-  }
-}
-
-/** The public homepage, for the WordPress version and builder markers in its HTML. */
-async function homepageHtml(client: WpClient): Promise<string> {
-  try {
-    const response = await fetch(`${client.siteUrl}/`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) return "";
-    return (await response.text()).slice(0, 500_000);
-  } catch {
-    return "";
-  }
 }
 
 export const getSiteInfoTool = createWpTool({
@@ -70,24 +37,9 @@ export const getSiteInfoTool = createWpTool({
         capabilities?: Record<string, boolean>;
       }>("/wp/v2/users/me", { query: { context: "edit" } })
     ).data;
-    const themes = await optional(
-      async () =>
-        (
-          await client.request<Theme[]>("/wp/v2/themes", {
-            query: { status: "active" },
-          })
-        ).data,
-    );
-    const theme = themes?.[0] ?? null;
-    const plugins = await optional(
-      async () =>
-        (
-          await client.request<
-            Array<{ plugin?: string; status?: string; name?: string }>
-          >("/wp/v2/plugins")
-        ).data,
-    );
-    const html = await homepageHtml(client);
+    const site = await readSiteSignals(client);
+    const { plugins, theme } = site;
+    const html = site.homepageHtml ?? "";
     const version = html.match(
       /<meta[^>]+name="generator"[^>]+content="WordPress ([\d.]+)"/i,
     )?.[1];

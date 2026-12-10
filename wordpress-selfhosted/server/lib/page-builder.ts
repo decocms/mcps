@@ -6,6 +6,8 @@
  * builder can lay out). Rewriting that content through the REST API breaks the
  * page, so content edits on such pages are refused; title and excerpt are safe.
  */
+import { readTextLimited } from "./body.ts";
+import { WordPressError, type WpClient } from "./wp.ts";
 
 export type PageBuilder = "elementor" | "divi";
 
@@ -37,7 +39,10 @@ export function detectPageBuilder(item: ContentLike): PageBuilder | null {
   ) {
     return "elementor";
   }
-  if (/\[et_pb_[a-z_]+/.test(content) || meta._et_pb_use_builder === "on") {
+  if (
+    /\[et_pb_[a-z_]+|<!-- wp:divi\//.test(content) ||
+    meta._et_pb_use_builder === "on"
+  ) {
     return "divi";
   }
   return null;
@@ -81,4 +86,110 @@ export function buildersFromSite(input: {
     found.add("elementor");
   if (/et_pb_|<meta[^>]+content="Divi/i.test(html)) found.add("divi");
   return [...found];
+}
+
+export interface SiteSignals {
+  /** Installed plugins, or null when this user cannot list them (non-admins). */
+  plugins: Array<{ plugin?: string; status?: string; name?: string }> | null;
+  theme: {
+    stylesheet?: string;
+    template?: string;
+    name?: { rendered?: string } | string;
+    version?: string;
+    is_block_theme?: boolean;
+  } | null;
+  /** Start of the public homepage HTML, or null when it could not be read. */
+  homepageHtml: string | null;
+}
+
+/** Runs an optional lookup; a permission error just means "not visible to this user". */
+export async function optional<T>(run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (error) {
+    if (
+      error instanceof WordPressError &&
+      [401, 403, 404].includes(error.status)
+    )
+      return null;
+    throw error;
+  }
+}
+
+const HOMEPAGE_BYTES = 1024 * 1024;
+
+/** The start of the public homepage: generator tags and builder markers live there. */
+async function homepageHtml(client: WpClient): Promise<string | null> {
+  try {
+    const response = await fetch(`${client.siteUrl}/`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return null;
+    }
+    return await readTextLimited(response, HOMEPAGE_BYTES, { truncate: true });
+  } catch {
+    return null;
+  }
+}
+
+/** What the site says about its plugins, theme and homepage. */
+export async function readSiteSignals(client: WpClient): Promise<SiteSignals> {
+  const [plugins, themes, html] = await Promise.all([
+    optional(
+      async () =>
+        (await client.request<SiteSignals["plugins"]>("/wp/v2/plugins")).data,
+    ),
+    optional(
+      async () =>
+        (
+          await client.request<Array<NonNullable<SiteSignals["theme"]>>>(
+            "/wp/v2/themes",
+            { query: { status: "active" } },
+          )
+        ).data,
+    ),
+    homepageHtml(client),
+  ]);
+  return {
+    plugins: Array.isArray(plugins) ? plugins : null,
+    theme: Array.isArray(themes) ? (themes[0] ?? null) : null,
+    homepageHtml: html,
+  };
+}
+
+/**
+ * The refusal for a content edit on this item, or null when it is safe.
+ *
+ * Fails closed: Elementor only exposes its meta (`_elementor_data`,
+ * `_elementor_edit_mode`) in the REST API since early 2025, so with Elementor
+ * active and none of its meta on the item, the page may still be an Elementor
+ * page. With no plugin list and no homepage to look at there is no way to
+ * tell, and the edit is refused too.
+ */
+export function contentEditRefusal(
+  item: ContentLike,
+  site: SiteSignals,
+  type: "page" | "post",
+  id: number,
+): string | null {
+  const own = detectPageBuilder(item);
+  if (own) return pageBuilderRefusal(own, type, id);
+  const label = `${type === "page" ? "Page" : "Post"} ${id}`;
+  const keep = "The title and excerpt can still be changed.";
+  if (site.plugins === null && site.homepageHtml === null) {
+    return `Cannot tell whether ${label} is managed by a page builder (Elementor, Divi): this user cannot list plugins and the homepage could not be read. Content edits are refused so a builder layout is not broken. ${keep} Reconnecting with an Administrator account lets this check run.`;
+  }
+  const active = buildersFromSite({
+    plugins: site.plugins ?? undefined,
+    theme: site.theme,
+    homepageHtml: site.homepageHtml ?? undefined,
+  });
+  const meta = item.meta && !Array.isArray(item.meta) ? item.meta : {};
+  if (active.includes("elementor") && !("_elementor_edit_mode" in meta)) {
+    return `Elementor is active on this site, but this version does not say through the REST API which pages it manages (updating Elementor fixes that), so ${label} may be an Elementor page. Content edits are refused so its layout is not broken. ${keep}`;
+  }
+  return null;
 }

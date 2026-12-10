@@ -7,9 +7,10 @@
  */
 import { z } from "zod";
 import {
+  contentEditRefusal,
   detectPageBuilder,
   pageBuilderName,
-  pageBuilderRefusal,
+  readSiteSignals,
 } from "../lib/page-builder.ts";
 import { contentType, createWpTool, routeFor } from "../lib/tool.ts";
 import type { WpClient } from "../lib/wp.ts";
@@ -92,11 +93,17 @@ export const listContentTool = createWpTool({
         },
       },
     );
-    const total = Number(headers.get("x-wp-total"));
+    // Some caches and security plugins drop these headers: null means unknown.
+    const header = (name: string) => {
+      const value = headers.get(name);
+      return value !== null && /^\d+$/.test(value.trim())
+        ? Number(value)
+        : null;
+    };
     return {
       items: data.map(summary),
-      total: Number.isFinite(total) ? total : data.length,
-      totalPages: Number(headers.get("x-wp-totalpages")) || 1,
+      total: header("x-wp-total"),
+      totalPages: header("x-wp-totalpages"),
     };
   },
 });
@@ -130,16 +137,16 @@ export const getContentTool = createWpTool({
 });
 
 const editableStatus = z
-  .enum(["draft", "pending", "private", "publish"])
+  .enum(["draft", "pending"])
   .optional()
   .describe(
-    'Set the status. Leave unset to keep the current one; "publish" only when the user asked to publish.',
+    "Move to draft or pending review. Leave unset to keep the current status. To publish, use WORDPRESS_PUBLISH_CONTENT.",
   );
 
 export const updateContentTool = createWpTool({
   id: "WORDPRESS_UPDATE_CONTENT",
   description:
-    "Update a page or post's title, content, excerpt or status. Fields left out are unchanged, and the status stays as it is unless passed. Editing a page that is already published changes the live site at once. Content edits are refused on pages built with Elementor or Divi (title and excerpt still work).",
+    "Update a page or post's title, content or excerpt, or move it back to draft or pending. Fields left out are unchanged, and the status stays as it is unless passed; this tool never publishes (use WORDPRESS_PUBLISH_CONTENT). Editing a page that is already published changes the live site at once. Content edits are refused on pages built with Elementor or Divi, and when the site cannot be checked for them (title and excerpt still work).",
   inputSchema: z.object({
     type: contentType,
     id: z.number().int().describe("Page or post id"),
@@ -167,11 +174,12 @@ export const updateContentTool = createWpTool({
       );
     }
     if (input.content !== undefined) {
-      const builder = detectPageBuilder(
-        await fetchItem(client, input.type, input.id),
-      );
-      if (builder)
-        throw new Error(pageBuilderRefusal(builder, input.type, input.id));
+      const [item, site] = await Promise.all([
+        fetchItem(client, input.type, input.id),
+        readSiteSignals(client),
+      ]);
+      const refusal = contentEditRefusal(item, site, input.type, input.id);
+      if (refusal) throw new Error(refusal);
     }
     const { data } = await client.request<WpContent>(
       `${routeFor(input.type)}/${input.id}`,

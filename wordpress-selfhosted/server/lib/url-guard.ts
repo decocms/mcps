@@ -55,18 +55,66 @@ function isPrivateV4(ip: string): boolean {
   });
 }
 
+/** The eight 16-bit groups of an IPv6 address (zone id dropped), or null. */
+function ipv6Groups(ip: string): number[] | null {
+  let text = ip.toLowerCase().split("%")[0];
+  // A trailing dotted IPv4 (::ffff:1.2.3.4) becomes two groups.
+  const dotted = text.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const v4 = ipv4ToInt(dotted[2]);
+    text = `${dotted[1]}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) =>
+    part ? part.split(":").map((group) => Number.parseInt(group, 16)) : [];
+  const head = parse(halves[0]);
+  const tail = halves.length === 2 ? parse(halves[1]) : [];
+  const groups =
+    halves.length === 2
+      ? [
+          ...head,
+          ...Array.from({ length: 8 - head.length - tail.length }, () => 0),
+          ...tail,
+        ]
+      : head;
+  if (groups.length !== 8 || groups.some((g) => !(g >= 0 && g <= 0xffff))) {
+    return null;
+  }
+  return groups;
+}
+
+const v4From = (high: number, low: number) =>
+  `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+
 function isPrivateV6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === "::" || lower === "::1") return true;
-  // IPv4-mapped / translated addresses: judge the embedded IPv4 address.
-  const mapped = lower.match(/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPrivateV4(mapped[1]);
-  if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(lower)) return true;
-  const first = Number.parseInt(lower.split(":")[0] || "0", 16);
+  const g = ipv6Groups(ip);
+  if (!g) return true;
+  const zeros = (from: number, to: number) =>
+    g.slice(from, to).every((group) => group === 0);
+
+  // Addresses that carry an IPv4 address: judge that address.
+  if (zeros(0, 6)) {
+    // ::/96 (IPv4-compatible), including :: and ::1.
+    return g[6] === 0 || isPrivateV4(v4From(g[6], g[7]));
+  }
+  if (zeros(0, 5) && g[5] === 0xffff) return isPrivateV4(v4From(g[6], g[7])); // ::ffff:0:0/96 mapped
+  if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) {
+    return isPrivateV4(v4From(g[6], g[7])); // ::ffff:0:0:0/96 translated
+  }
+  if (g[0] === 0x64 && g[1] === 0xff9b) {
+    // 64:ff9b::/96 NAT64; 64:ff9b:1::/48 is local-use NAT64.
+    return !zeros(2, 6) || isPrivateV4(v4From(g[6], g[7]));
+  }
+  if (g[0] === 0x2002) return isPrivateV4(v4From(g[1], g[2])); // 6to4
+
   return (
-    (first & 0xfe00) === 0xfc00 || // fc00::/7 unique local
-    (first & 0xffc0) === 0xfe80 || // fe80::/10 link-local
-    (first & 0xff00) === 0xff00 // ff00::/8 multicast
+    (g[0] === 0x2001 && g[1] === 0) || // 2001::/32 Teredo (obfuscated IPv4)
+    (g[0] === 0x2001 && g[1] === 0xdb8) || // 2001:db8::/32 documentation
+    (g[0] & 0xfe00) === 0xfc00 || // fc00::/7 unique local
+    (g[0] & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+    (g[0] & 0xffc0) === 0xfec0 || // fec0::/10 site-local (deprecated)
+    (g[0] & 0xff00) === 0xff00 // ff00::/8 multicast
   );
 }
 

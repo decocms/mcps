@@ -6,6 +6,7 @@
  * them to another host, so it is reported instead, with the address to use.
  */
 import type { Env } from "../types/env.ts";
+import { readTextLimited } from "./body.ts";
 import { assertSafeUrl, normalizeSiteUrl } from "./url-guard.ts";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -214,6 +215,7 @@ export function createWpClient(
       response.status === 404 &&
       !(response.headers.get("content-type") ?? "").includes("json")
     ) {
+      await response.body?.cancel().catch(() => {});
       response = await send(buildUrl(route, options.query, true), options);
     }
 
@@ -226,7 +228,8 @@ export function createWpClient(
       );
     }
 
-    const text = await response.text();
+    // Capped: a compressed response can decode to far more than it says.
+    const text = await readTextLimited(response);
     const contentType = response.headers.get("content-type") ?? "";
     if (!response.ok) {
       throw toWordPressError(response.status, text, contentType);
