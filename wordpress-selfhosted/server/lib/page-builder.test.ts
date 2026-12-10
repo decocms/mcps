@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { updateContentTool } from "../tools/content.ts";
 import type { Env } from "../types/env.ts";
-import { buildersFromSite, detectPageBuilder } from "./page-builder.ts";
+import {
+  buildersFromSite,
+  detectPageBuilder,
+  readSiteSignals,
+} from "./page-builder.ts";
+import { createWpClient } from "./wp.ts";
 
 describe("detectPageBuilder", () => {
   it("finds Elementor by its meta, page template or rendered markup", () => {
@@ -138,6 +143,7 @@ describe("WORDPRESS_UPDATE_CONTENT and page builders", () => {
     site: {
       plugins: () => Response;
       homepage: () => Response;
+      themes?: () => Response;
     },
   ) {
     const writes: Array<{ url: string; body: unknown }> = [];
@@ -150,7 +156,9 @@ describe("WORDPRESS_UPDATE_CONTENT and page builders", () => {
       }
       if (href.includes("/wp/v2/plugins")) return site.plugins();
       if (href.includes("/wp/v2/themes"))
-        return Response.json([{ stylesheet: "twentytwentyfive" }]);
+        return site.themes
+          ? site.themes()
+          : Response.json([{ stylesheet: "twentytwentyfive" }]);
       if (href === `${SITE}/wp-json/`)
         return Response.json({
           authentication: { "application-passwords": {} },
@@ -199,6 +207,35 @@ describe("WORDPRESS_UPDATE_CONTENT and page builders", () => {
       run({ type: "page", id: 2, content: "<p>New</p>" }),
     ).rejects.toThrow(/Elementor is active/);
     expect(writes).toHaveLength(0);
+  });
+
+  it("refuses for a user who cannot list plugins when the homepage loads Elementor without a generator tag", async () => {
+    for (const html of [
+      "<link rel='stylesheet' href='https://x.com/wp-content/plugins/elementor/assets/css/frontend.min.css'>",
+      '<div data-elementor-type="header" data-elementor-id="12">',
+    ]) {
+      const writes = mockSite(plainPage, {
+        plugins: forbidden,
+        homepage: homepage(html),
+      });
+      await expect(
+        run({ type: "page", id: 2, content: "<p>New</p>" }),
+      ).rejects.toThrow(/Elementor is active/);
+      expect(writes).toHaveLength(0);
+    }
+  });
+
+  it("does not let a failing themes route block an edit", async () => {
+    const writes = mockSite(plainPage, {
+      ...plainSite,
+      themes: () =>
+        Response.json(
+          { code: "internal_server_error", message: "boom" },
+          { status: 500 },
+        ),
+    });
+    await run({ type: "page", id: 2, content: "<p>New</p>" });
+    expect(writes).toHaveLength(1);
   });
 
   it("refuses when neither plugins nor the homepage can be read", async () => {
@@ -264,5 +301,42 @@ describe("WORDPRESS_UPDATE_CONTENT and page builders", () => {
     expect(parse("future")).toBe(false);
     expect(parse("draft")).toBe(true);
     expect(parse("pending")).toBe(true);
+  });
+});
+
+describe("site checks never reach an internal host", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("checks the address before the homepage and REST lookups go out", async () => {
+    const fetched: string[] = [];
+    const spy = (async (url: URL | string) => {
+      fetched.push(String(url));
+      return new Response("<html>");
+    }) as unknown as typeof fetch;
+    globalThis.fetch = spy;
+    const client = createWpClient(
+      {
+        siteUrl: "https://intranet.example.com",
+        username: "admin",
+        applicationPassword: "abcd",
+      },
+      spy,
+      async () => ["10.0.0.5"],
+    );
+    // As WORDPRESS_UPDATE_CONTENT runs them: the page and the site, in parallel.
+    const results = await Promise.allSettled([
+      client.request("/wp/v2/pages/2", { query: { context: "edit" } }),
+      readSiteSignals(client),
+    ]);
+    for (const result of results) {
+      expect(result.status).toBe("rejected");
+      expect(String((result as PromiseRejectedResult).reason)).toMatch(
+        /private address/,
+      );
+    }
+    expect(fetched).toEqual([]);
   });
 });

@@ -82,7 +82,13 @@ export function buildersFromSite(input: {
   if (themeNames.some((name) => name === "divi" || name === "extra"))
     found.add("divi");
   const html = input.homepageHtml ?? "";
-  if (/<meta[^>]+name="generator"[^>]+content="Elementor/i.test(html))
+  // The generator tag can be turned off; the builder's markup and assets
+  // (wp-content/plugins/elementor or elementor-pro) still give it away.
+  if (
+    /<meta[^>]+name="generator"[^>]+content="Elementor|data-elementor-type=|\/plugins\/elementor(-pro)?\//i.test(
+      html,
+    )
+  )
     found.add("elementor");
   if (/et_pb_|<meta[^>]+content="Divi/i.test(html)) found.add("divi");
   return [...found];
@@ -120,11 +126,10 @@ const HOMEPAGE_BYTES = 1024 * 1024;
 
 /** The start of the public homepage: generator tags and builder markers live there. */
 async function homepageHtml(client: WpClient): Promise<string | null> {
+  // Outside the try: an unsafe site URL must fail the call, not read as "no homepage".
+  await client.assertSafe();
   try {
-    const response = await fetch(`${client.siteUrl}/`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-    });
+    const response = await client.fetchPage("/");
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       return null;
@@ -137,20 +142,24 @@ async function homepageHtml(client: WpClient): Promise<string | null> {
 
 /** What the site says about its plugins, theme and homepage. */
 export async function readSiteSignals(client: WpClient): Promise<SiteSignals> {
+  // Before any request: nothing may reach the site until its address is checked.
+  await client.assertSafe();
   const [plugins, themes, html] = await Promise.all([
     optional(
       async () =>
         (await client.request<SiteSignals["plugins"]>("/wp/v2/plugins")).data,
     ),
-    optional(
-      async () =>
-        (
-          await client.request<Array<NonNullable<SiteSignals["theme"]>>>(
-            "/wp/v2/themes",
-            { query: { status: "active" } },
-          )
-        ).data,
-    ),
+    // The theme only names Divi; a failing themes route (500s happen) must not
+    // block an edit, so any WordPress error here just means "unknown theme".
+    client
+      .request<Array<NonNullable<SiteSignals["theme"]>>>("/wp/v2/themes", {
+        query: { status: "active" },
+      })
+      .then(({ data }) => data)
+      .catch((error) => {
+        if (error instanceof WordPressError) return null;
+        throw error;
+      }),
     homepageHtml(client),
   ]);
   return {

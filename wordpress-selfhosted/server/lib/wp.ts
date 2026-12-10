@@ -142,6 +142,10 @@ export interface RequestOptions {
 
 export interface WpClient {
   siteUrl: string;
+  /** Throws unless the site is a public HTTPS host (DNS checked once per client). */
+  assertSafe(): Promise<void>;
+  /** GET a public page of the site (no credentials), after {@link assertSafe}. */
+  fetchPage(path: string): Promise<Response>;
   /** `route` is relative to /wp-json, e.g. "/wp/v2/pages". */
   request<T = unknown>(
     route: string,
@@ -196,10 +200,8 @@ export function createWpClient(
     });
   };
 
-  const call = async <T>(
-    route: string,
-    options: RequestOptions,
-  ): Promise<WpResponse<T>> => {
+  // Every request of this client, REST or not, goes through this first.
+  const assertSafe = async () => {
     checked ??= assertSafeUrl(credentials.siteUrl, "siteUrl", resolve);
     try {
       await checked;
@@ -207,6 +209,13 @@ export function createWpClient(
       checked = null;
       throw error;
     }
+  };
+
+  const call = async <T>(
+    route: string,
+    options: RequestOptions,
+  ): Promise<WpResponse<T>> => {
+    await assertSafe();
 
     let response = await send(buildUrl(route, options.query, false), options);
     // Sites without pretty permalinks have no /wp-json path; WordPress
@@ -246,6 +255,14 @@ export function createWpClient(
 
   return {
     siteUrl: credentials.siteUrl,
+    assertSafe,
+    async fetchPage(path: string) {
+      await assertSafe();
+      return fetchImpl(`${credentials.siteUrl}${path}`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
+      });
+    },
     async request<T>(route: string, options: RequestOptions = {}) {
       try {
         return await call<T>(route, options);
