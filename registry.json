@@ -5885,8 +5885,8 @@
       ],
       "remotes": [
         {
-          "type": "SSE",
-          "url": "https://mcp.wix.com/sse",
+          "type": "HTTP",
+          "url": "https://mcp.wix.com/mcp",
           "name": "wix-mcp",
           "title": "Wix",
           "description": "Build and manage websites through natural language with Wix's powerful CMS. Create pages, manage content, customize designs, and handle e-commerce operations."
