@@ -1,0 +1,41 @@
+{
+  "scopeName": "deco",
+  "name": "wordpress-selfhosted",
+  "friendlyName": "WordPress (self-hosted)",
+  "connection": {
+    "type": "HTTP",
+    "url": "https://sites-wordpress-selfhosted.deco.site/mcp",
+    "configSchema": {
+      "type": "object",
+      "properties": {
+        "siteUrl": {
+          "type": "string",
+          "title": "Site URL",
+          "description": "Address of the WordPress site, e.g. https://example.com (HTTPS only)"
+        },
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "description": "WordPress username that owns the application password"
+        },
+        "applicationPassword": {
+          "type": "string",
+          "title": "Application Password",
+          "description": "Application password from Users → Profile → Application Passwords, or from WordPress's authorize-application screen",
+          "format": "password"
+        }
+      },
+      "required": ["siteUrl", "username", "applicationPassword"]
+    }
+  },
+  "description": "Edit a self-hosted WordPress site through its REST API with an application password: pages, posts, media, site title and tagline.",
+  "icon": "https://s.w.org/style/images/about/WordPress-logotype-wmark.png",
+  "unlisted": true,
+  "metadata": {
+    "categories": ["CMS"],
+    "official": false,
+    "tags": ["wordpress", "self-hosted", "cms", "pages", "posts", "media", "application-passwords"],
+    "short_description": "Edit pages, posts, media and site identity on a self-hosted WordPress site.",
+    "mesh_description": "Connects an agent to a **self-hosted WordPress** site (WordPress 5.6 or later, served over HTTPS) through the core REST API (wp/v2). **Authentication** - an application password, sent as HTTP Basic auth; the site owner creates it by approving the app on WordPress's authorize-application screen, or under Users → Profile → Application Passwords. **Tools** - site info (title, tagline, version, role, theme, block theme, page builder), list/search, read, update and publish pages and posts, create drafts, upload media from a URL or base64, change the site title and tagline (Administrator only), and read block theme templates. **Safety** - new content is always a draft and nothing is published unless asked; content edits are refused on Elementor and Divi pages, where only the title and excerpt can change; only public HTTPS sites are reachable. For sites hosted on WordPress.com, use the WordPress.com MCP instead."
+  }
+}
