@@ -557,14 +557,5 @@
       "still-editor/**",
       "shared/**"
     ]
-  },
-  "wordpress-selfhosted": {
-    "site": "wordpress-selfhosted",
-    "entrypoint": "./dist/server/main.js",
-    "platformName": "kubernetes-bun",
-    "watch": [
-      "wordpress-selfhosted/**",
-      "shared/**"
-    ]
   }
 }

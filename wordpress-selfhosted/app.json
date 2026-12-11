@@ -4,7 +4,7 @@
   "friendlyName": "WordPress (self-hosted)",
   "connection": {
     "type": "HTTP",
-    "url": "https://sites-wordpress-selfhosted.deco.site/mcp",
+    "url": "https://wordpress-selfhosted-mcp.decocms.com/mcp",
     "configSchema": {
       "type": "object",
       "properties": {

@@ -58,12 +58,26 @@ WordPress errors are returned with their HTTP status, code and message
 revoked password, missing capability, REST API blocked by a security plugin or
 firewall, or a redirect to another address.
 
+Host names are resolved over DNS-over-HTTPS (`cloudflare-dns.com`) and every
+A/AAAA address must be public; a resolver error refuses the URL.
+
+## Deployment
+
+Deployed as a Cloudflare Worker (`wrangler.toml`, custom domain
+`wordpress-selfhosted-mcp.decocms.com`) by
+`.github/workflows/deploy-wordpress-selfhosted.yml` on every push to `main`
+that touches this folder. Set the `AUTH_TOKEN` worker secret once, from this
+folder, before the first deploy (without it every request answers 500):
+
+```bash
+openssl rand -hex 32 | bunx wrangler secret put AUTH_TOKEN
+```
+
 ## Development
 
 ```bash
-echo "AUTH_TOKEN=$(openssl rand -hex 32)" > .env
-bun run dev      # http://localhost:8001/mcp
+echo "AUTH_TOKEN=$(openssl rand -hex 32)" > .dev.vars
+bun run dev      # wrangler dev, http://localhost:8787/mcp
 bun test
+bun run check    # tsc
 ```
-
-Provision `AUTH_TOKEN` in the site's state secret before the first deploy.
