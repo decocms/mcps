@@ -18,7 +18,7 @@ Wix is a leading website builder platform with powerful CMS and e-commerce capab
 This MCP connects to the official Wix server at:
 
 ```
-https://mcp.wix.com/sse
+https://mcp.wix.com/mcp
 ```
 
 ## How to Use
