@@ -19,6 +19,17 @@ test("nextPageToken encodes jobId and apiToken, decodes back", () => {
 
 // ── Test the tool behaviour indirectly via fetch mocking ─────────────────────
 
+// Runtime >= 3 authenticates private tools against the per-request
+// AppContext carried in runtimeContext, so the tests provide one.
+const authCtx = {
+  env: {
+    MESH_REQUEST_CONTEXT: {
+      authorization: "Bearer fake",
+      ensureAuthenticated: () => ({ id: "test-user" }),
+    },
+  },
+} as never;
+
 function makeResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -55,7 +66,7 @@ test("first call: returns nextPageToken when BigQuery has more pages", async () 
   // @ts-ignore — access internal execute for testing
   const result = await tool.execute({
     context: { projectId: "myproject", query: "SELECT name FROM t" },
-    runtimeContext: {} as never,
+    runtimeContext: authCtx,
   });
 
   expect(result.nextPageToken).toBeDefined();
@@ -91,7 +102,7 @@ test("first call: no nextPageToken when result fits in one page", async () => {
   // @ts-ignore
   const result = await tool.execute({
     context: { projectId: "myproject", query: "SELECT 1" },
-    runtimeContext: {} as never,
+    runtimeContext: authCtx,
   });
 
   expect(result.nextPageToken).toBeUndefined();
@@ -125,7 +136,7 @@ test("subsequent call: pageToken triggers getQueryResults with correct jobId", a
   // @ts-ignore
   const result = await tool.execute({
     context: { projectId: "myproject", pageToken: opaqueToken },
-    runtimeContext: {} as never,
+    runtimeContext: authCtx,
   });
 
   // Should have called getQueryResults (GET /queries/{jobId}) not POST /queries
@@ -145,7 +156,7 @@ test("throws when neither query nor pageToken is provided", async () => {
   await expect(
     tool.execute({
       context: { projectId: "myproject" },
-      runtimeContext: {} as never,
+      runtimeContext: authCtx,
     }),
   ).rejects.toThrow("query is required when pageToken is not provided");
 });
@@ -181,7 +192,7 @@ test("job location round-trips through nextPageToken into page 2's getQueryResul
   // @ts-ignore
   const first = await tool.execute({
     context: { projectId: "myproject", query: "SELECT 1", maxResults: 1 },
-    runtimeContext: {} as never,
+    runtimeContext: authCtx,
   });
   expect(decodePageToken(first.nextPageToken!).location).toBe(
     "southamerica-east1",
@@ -190,7 +201,7 @@ test("job location round-trips through nextPageToken into page 2's getQueryResul
   // @ts-ignore
   await tool.execute({
     context: { projectId: "myproject", pageToken: first.nextPageToken },
-    runtimeContext: {} as never,
+    runtimeContext: authCtx,
   });
   expect(capturedUrl).toContain("/queries/jobSA");
   expect(capturedUrl).toContain("location=southamerica-east1");

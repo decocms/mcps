@@ -27,6 +27,20 @@ This document lists all secrets required to deploy MCPs via GitHub Actions.
 > the caller and cannot be rotated per tenant. Per-tenant identity requires
 > verifying the `x-mesh-token` signature, tracked separately.
 
+### `OAUTH_STATE_SECRET` (per MCP, not a repository secret)
+- **Used by**: every MCP whose `withRuntime` has an `oauth` config (the
+  runtime's `/authorize` → `/oauth/callback` → `/token` broker), via
+  `@decocms/mcps-shared/oauth-broker` (included by `createGoogleOAuth`).
+- **Description**: AES-GCM key material that seals the OAuth `state` and the
+  `code` handed to Studio. The same helper pins the downstream `redirect_uri`
+  to `decocms.com` (plus `EXTRA_ALLOWED_REDIRECT_HOSTS`, comma-separated, for
+  self-hosted Studio). An MCP without it refuses to build its runtime.
+- **How to obtain**: `openssl rand -hex 32` (minimum 32 characters), one
+  distinct value per MCP. Rotating it only invalidates in-flight logins.
+- **Where to provision**:
+  - `kubernetes-bun` MCPs: add `OAUTH_STATE_SECRET` to the site's state secret
+  - Cloudflare Workers MCPs: `cd <mcp> && bunx wrangler secret put OAUTH_STATE_SECRET`
+
 ## Optional Secrets (per MCP)
 
 ### MCP: `sora`
@@ -121,6 +135,7 @@ bunx wrangler secret bulk .secrets.json
 Required keys in `.secrets.json`:
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — Google OAuth credentials
   for the project (https://console.cloud.google.com/apis/credentials)
+- `OAUTH_STATE_SECRET` — seals OAuth state/code (see above)
 - `GMAIL_PUBSUB_TOPIC` — fully-qualified Pub/Sub topic, e.g.
   `projects/<project>/topics/gmail-push`. The Gmail API publishes
   mailbox-change events here. Grant the system service account
