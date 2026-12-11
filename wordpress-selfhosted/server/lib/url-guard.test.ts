@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   assertSafeUrl,
   assertSafeUrlShape,
+  createDohResolver,
   isPrivateAddress,
   normalizeSiteUrl,
   UnsafeUrlError,
@@ -151,6 +152,129 @@ describe("assertSafeUrl", () => {
         throw new Error("ENOTFOUND");
       }),
     ).rejects.toThrow(/does not resolve/);
+  });
+});
+
+type DohRecords = Record<
+  string,
+  { Status: number; Answer?: Array<{ type: number; data: string }> }
+>;
+
+/** A fake DoH endpoint answering from a table keyed by "<name> <type>". */
+function fakeDoh(records: DohRecords, seen: URL[] = []) {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    seen.push(url);
+    expect(new Headers(init?.headers).get("accept")).toBe(
+      "application/dns-json",
+    );
+    const key = `${url.searchParams.get("name")} ${url.searchParams.get("type")}`;
+    const body = records[key] ?? { Status: 0 };
+    return new Response(JSON.stringify(body), {
+      headers: { "content-type": "application/dns-json" },
+    });
+  }) as unknown as typeof fetch;
+}
+
+describe("createDohResolver", () => {
+  it("returns the A and AAAA addresses, ignoring CNAME records", async () => {
+    const seen: URL[] = [];
+    const resolve = createDohResolver(
+      fakeDoh(
+        {
+          "www.example.com A": {
+            Status: 0,
+            Answer: [
+              { type: 5, data: "example.com." },
+              { type: 1, data: "93.184.216.34" },
+            ],
+          },
+          "www.example.com AAAA": {
+            Status: 0,
+            Answer: [
+              { type: 5, data: "example.com." },
+              { type: 28, data: "2606:2800:220:1::1" },
+            ],
+          },
+        },
+        seen,
+      ),
+    );
+    expect(await resolve("www.example.com")).toEqual([
+      "93.184.216.34",
+      "2606:2800:220:1::1",
+    ]);
+    expect(seen.map((url) => url.origin + url.pathname)).toEqual([
+      "https://cloudflare-dns.com/dns-query",
+      "https://cloudflare-dns.com/dns-query",
+    ]);
+  });
+
+  it("throws for NXDOMAIN and for a name with no address", async () => {
+    const resolve = createDohResolver(
+      fakeDoh({
+        "nope.example A": { Status: 3 },
+        "nope.example AAAA": { Status: 3 },
+      }),
+    );
+    await expect(resolve("nope.example")).rejects.toThrow(/no address/);
+    await expect(
+      createDohResolver(fakeDoh({}))("empty.example"),
+    ).rejects.toThrow(/no address/);
+  });
+
+  it("fails closed on DNS errors and HTTP errors", async () => {
+    const servfail = createDohResolver(
+      fakeDoh({ "broken.example AAAA": { Status: 2 } }),
+    );
+    await expect(servfail("broken.example")).rejects.toThrow(/DNS status 2/);
+
+    const httpError = createDohResolver(
+      (async () =>
+        new Response("nope", { status: 503 })) as unknown as typeof fetch,
+    );
+    await expect(httpError("example.com")).rejects.toThrow(/HTTP 503/);
+  });
+
+  it("makes assertSafeUrl refuse a name whose AAAA record is private", async () => {
+    const resolve = createDohResolver(
+      fakeDoh({
+        "rebind.example A": {
+          Status: 0,
+          Answer: [{ type: 1, data: "93.184.216.34" }],
+        },
+        "rebind.example AAAA": {
+          Status: 0,
+          Answer: [{ type: 28, data: "::ffff:a9fe:a9fe" }],
+        },
+      }),
+    );
+    await expect(
+      assertSafeUrl("https://rebind.example", "siteUrl", resolve),
+    ).rejects.toThrow(/resolves to a private address/);
+  });
+
+  it("makes assertSafeUrl refuse a name the resolver cannot answer", async () => {
+    const resolve = createDohResolver((async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch);
+    await expect(
+      assertSafeUrl("https://example.com", "siteUrl", resolve),
+    ).rejects.toThrow(/does not resolve/);
+  });
+
+  it("treats a malformed address record as private", async () => {
+    const resolve = createDohResolver(
+      fakeDoh({
+        "odd.example A": {
+          Status: 0,
+          Answer: [{ type: 1, data: "not-an-ip" }],
+        },
+      }),
+    );
+    await expect(
+      assertSafeUrl("https://odd.example", "siteUrl", resolve),
+    ).rejects.toThrow(/resolves to a private address/);
   });
 });
 

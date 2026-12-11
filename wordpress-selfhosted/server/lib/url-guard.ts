@@ -5,8 +5,11 @@
  * an agent, so neither is trusted: this MCP runs inside our network and must
  * not be usable to reach it. Every URL it fetches must be HTTPS on the default
  * port, carry no credentials, and resolve only to public addresses.
+ *
+ * Runs on Cloudflare Workers, which have no `node:dns`: names are resolved
+ * over DNS-over-HTTPS (Cloudflare's resolver, the one Workers' own `fetch`
+ * uses), and any resolver failure refuses the URL.
  */
-import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
 export class UnsafeUrlError extends Error {
@@ -166,10 +169,62 @@ export function assertSafeUrlShape(raw: string, what = "URL"): URL {
 
 type Resolver = (host: string) => Promise<string[]>;
 
-const defaultResolver: Resolver = async (host) =>
-  (await lookup(host, { all: true, verbatim: true })).map(
-    (entry) => entry.address,
-  );
+const DOH_URL = "https://cloudflare-dns.com/dns-query";
+const DOH_TIMEOUT_MS = 5_000;
+const DNS_TYPE_A = 1;
+const DNS_TYPE_AAAA = 28;
+const DNS_NOERROR = 0;
+const DNS_NXDOMAIN = 3;
+
+interface DohAnswer {
+  type?: number;
+  data?: string;
+}
+
+interface DohResponse {
+  Status?: number;
+  Answer?: DohAnswer[];
+}
+
+/**
+ * Resolves a name to its A and AAAA addresses over DNS-over-HTTPS (JSON API).
+ * CNAME chains are followed by the resolver; only the address records of the
+ * answer are returned. Fails closed: an HTTP error, a DNS error other than
+ * NXDOMAIN, or a malformed answer throws, and so does a name with no address.
+ */
+export function createDohResolver(
+  fetchImpl: typeof fetch = fetch,
+  endpoint: string = DOH_URL,
+): Resolver {
+  const query = async (host: string, type: "A" | "AAAA") => {
+    const url = new URL(endpoint);
+    url.searchParams.set("name", host);
+    url.searchParams.set("type", type);
+    const res = await fetchImpl(url, {
+      headers: { accept: "application/dns-json" },
+      signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`DoH ${type} ${host}: HTTP ${res.status}`);
+    const body = (await res.json()) as DohResponse;
+    if (body.Status === DNS_NXDOMAIN) return [];
+    if (body.Status !== DNS_NOERROR) {
+      throw new Error(`DoH ${type} ${host}: DNS status ${body.Status}`);
+    }
+    const wanted = type === "A" ? DNS_TYPE_A : DNS_TYPE_AAAA;
+    return (body.Answer ?? [])
+      .filter((answer) => answer.type === wanted)
+      .map((answer) => String(answer.data ?? ""));
+  };
+
+  return async (host) => {
+    const [v4, v6] = await Promise.all([query(host, "A"), query(host, "AAAA")]);
+    const addresses = [...v4, ...v6];
+    if (addresses.length === 0) throw new Error(`${host} has no address`);
+    return addresses;
+  };
+}
+
+const defaultResolver: Resolver = (host) => createDohResolver()(host);
 
 /**
  * Full check: shape, then DNS. Every address the hostname resolves to must be
