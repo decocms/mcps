@@ -63,7 +63,7 @@ A/AAAA address must be public; a resolver error refuses the URL.
 
 ## Deployment
 
-Deployed as a Cloudflare Worker (`wrangler.toml`, custom domain
+Deployed as a Cloudflare Worker (`wrangler.jsonc`, custom domain
 `wordpress-selfhosted-mcp.decocms.com`) by
 `.github/workflows/deploy-wordpress-selfhosted.yml` on every push to `main`
 that touches this folder. Set the `AUTH_TOKEN` worker secret once, from this
