@@ -7,7 +7,7 @@
  * registration, so Mesh has no way to log in. This server is the OAuth
  * front for it, like the other google-* MCPs, using the shared Google client.
  *
- * Runs as a Cloudflare Worker (wrangler.toml), like github/. Secrets come
+ * Runs as a Cloudflare Worker (wrangler.jsonc), like github/. Secrets come
  * from the worker: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OAUTH_STATE_SECRET.
  * The runtime is built on the first request so a missing secret answers 500
  * with a clear message instead of failing the deploy.
