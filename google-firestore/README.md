@@ -35,9 +35,10 @@ variant; the toolset and IAM are what keep it read-only.
 ## Setup
 
 Deployed as a Cloudflare Worker (`wrangler.jsonc`, custom domain
-`google-firestore-mcp.decocms.com`) by `.github/workflows/deploy-google-firestore.yml`
-on every push to `main` that touches this folder. Worker secrets (see `.env.example`),
-set once with `bunx wrangler secret put <NAME>` from this folder:
+`google-firestore-mcp.decocms.com`) by the deco control plane
+(site `google-firestore-mcp`, see `deploy.json`) on every push to `main` that touches
+this folder or `shared/`. Worker secrets (see `.env.example`) are managed in the
+control plane (`SECRET_SET`):
 
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: the shared Google OAuth client.
   Its authorized redirect URIs must include
