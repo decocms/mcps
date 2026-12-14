@@ -96,14 +96,13 @@ export function depsOf(app: string, appDirs: Set<string>): AppDeps {
   return { shared: [...shared].sort(), siblings: [...siblings].sort() };
 }
 
-/** Same matching rules as scripts/detect-changed-mcps.ts. */
+/**
+ * Same matching as the control plane (server/core/github/watch-paths.ts,
+ * `touchesWatched`): Bun.Glob per pattern. Not detect-changed-mcps.ts, which
+ * matches by prefix and diverges for file-level globs.
+ */
 export function watchCovers(watch: string[], file: string): boolean {
-  return watch.some((raw) => {
-    const folder = raw.replace(/\/\*+$/, "").replace(/\*+$/, "");
-    return folder.endsWith("/")
-      ? file.startsWith(folder)
-      : file === folder || file.startsWith(folder + "/");
-  });
+  return watch.some((g) => new Bun.Glob(g).match(file));
 }
 
 export function appDirs(): Set<string> {
