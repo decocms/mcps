@@ -2,7 +2,7 @@
  * Shared constants for the GitHub MCP synthetic repo-grant refresh flow.
  */
 
-/** Public origin of this MCP (custom-domain route in wrangler.toml). Used to
+/** Public origin of this MCP (custom-domain route in wrangler.jsonc). Used to
  * build the absolute `tokenEndpoint` returned by MINT_REPO_TOKEN. Overridable
  * via the PUBLIC_BASE_URL env var. */
 export const DEFAULT_PUBLIC_BASE_URL = "https://github-mcp.decocms.com";
