@@ -557,5 +557,14 @@
       "still-editor/**",
       "shared/**"
     ]
+  },
+  "google-firestore": {
+    "site": "google-firestore-mcp",
+    "entrypoint": "./dist/server/main.js",
+    "platformName": "cloudflare-workers",
+    "watch": [
+      "google-firestore/**",
+      "shared/**"
+    ]
   }
 }
