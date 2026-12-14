@@ -557,5 +557,14 @@
       "still-editor/**",
       "shared/**"
     ]
+  },
+  "wordpress-selfhosted": {
+    "site": "wordpress-selfhosted-mcp",
+    "entrypoint": "./dist/server/main.js",
+    "platformName": "cloudflare-workers",
+    "watch": [
+      "wordpress-selfhosted/**",
+      "shared/**"
+    ]
   }
 }
