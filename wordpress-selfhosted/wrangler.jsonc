@@ -3,6 +3,10 @@
   "main": "server/main.ts",
   "compatibility_date": "2025-06-17",
   "compatibility_flags": ["nodejs_compat"],
+  // Explicit: the CP builder strips `routes`, which would flip the default back
+  // to true and expose a public *.workers.dev URL with no custom route.
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     { "pattern": "wordpress-selfhosted-mcp.decocms.com", "custom_domain": true }
   ],
