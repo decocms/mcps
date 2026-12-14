@@ -63,15 +63,11 @@ A/AAAA address must be public; a resolver error refuses the URL.
 
 ## Deployment
 
-Deployed as a Cloudflare Worker (`wrangler.toml`, custom domain
-`wordpress-selfhosted-mcp.decocms.com`) by
-`.github/workflows/deploy-wordpress-selfhosted.yml` on every push to `main`
-that touches this folder. Set the `AUTH_TOKEN` worker secret once, from this
-folder, before the first deploy (without it every request answers 500):
-
-```bash
-openssl rand -hex 32 | bunx wrangler secret put AUTH_TOKEN
-```
+Deployed as a Cloudflare Worker (`wrangler.jsonc`, custom domain
+`wordpress-selfhosted-mcp.decocms.com`) by the deco control plane (site
+`wordpress-selfhosted-mcp`, see `deploy.json`) on every push to `main` that
+touches this folder or `shared/`. The `AUTH_TOKEN` worker secret is managed
+in the control plane (`SECRET_SET`); without it every request answers 500.
 
 ## Development
 

@@ -5,7 +5,7 @@
  * authenticated with an application password stored in the connection's
  * configuration (siteUrl, username, applicationPassword).
  *
- * Runs as a Cloudflare Worker (wrangler.toml), like google-firestore/. The
+ * Runs as a Cloudflare Worker (wrangler.jsonc), like google-firestore/. The
  * handler is built on the first request, from that request's worker env, so a
  * missing AUTH_TOKEN secret answers 500 instead of failing the deploy.
  */

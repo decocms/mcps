@@ -1,0 +1,15 @@
+{
+  "name": "wordpress-selfhosted-mcp",
+  "main": "server/main.ts",
+  "compatibility_date": "2025-06-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    { "pattern": "wordpress-selfhosted-mcp.decocms.com", "custom_domain": true }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": true }
+  }
+  // Secrets (set via the control plane SECRET_SET, never committed):
+  //   AUTH_TOKEN   # openssl rand -hex 32
+}
