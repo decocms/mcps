@@ -1644,56 +1644,6 @@
     }
   },
   {
-    "id": "deco/github-mcp",
-    "title": "GitHub",
-    "description": "OAuth proxy for the official GitHub MCP Server — authenticates via GitHub App OAuth and exposes 30+ tools (repos, issues, PRs, code search, and more)",
-    "is_public": true,
-    "_meta": {
-      "mcp.mesh": {
-        "verified": true,
-        "friendly_name": "GitHub",
-        "short_description": "OAuth proxy for the official GitHub MCP Server — 30+ tools for repos, issues, PRs, and more",
-        "owner": "deco",
-        "has_remote": true,
-        "has_oauth": false,
-        "tags": [
-          "github",
-          "webhooks",
-          "automation",
-          "repositories",
-          "pull-requests",
-          "issues",
-          "code-review",
-          "version-control",
-          "collaboration"
-        ],
-        "categories": [
-          "Developer Tools"
-        ],
-        "readme": "OAuth proxy for the official GitHub MCP Server. Authenticates via GitHub App OAuth and exposes 30+ tools (repository management, issue tracking, pull request workflows, code search, branch management, and more). Receives GitHub webhook events and routes them to the correct connection by installation ID. Install the GitHub App, authenticate via OAuth, and get full access to the complete GitHub API toolset."
-      }
-    },
-    "server": {
-      "name": "github-mcp",
-      "title": "GitHub",
-      "description": "OAuth proxy for the official GitHub MCP Server — authenticates via GitHub App OAuth and exposes 30+ tools (repos, issues, PRs, code search, and more)",
-      "icons": [
-        {
-          "src": "https://github.githubassets.com/assets/GitHub-Mark-ea2971cee799.png"
-        }
-      ],
-      "remotes": [
-        {
-          "type": "HTTP",
-          "url": "https://github-mcp.decocms.com/mcp",
-          "name": "github-mcp",
-          "title": "GitHub",
-          "description": "OAuth proxy for the official GitHub MCP Server — authenticates via GitHub App OAuth and exposes 30+ tools (repos, issues, PRs, code search, and more)"
-        }
-      ]
-    }
-  },
-  {
     "id": "deco/github-repo-reports",
     "title": "GitHub Repo Reports",
     "description": "GitHub-backed reports MCP server implementing the Reports Binding. Stores and reads reports as Markdown files with YAML frontmatter from a configurable GitHub repository.",

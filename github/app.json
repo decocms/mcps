@@ -8,7 +8,7 @@
   },
   "description": "OAuth proxy for the official GitHub MCP Server — authenticates via GitHub App OAuth and exposes 30+ tools (repos, issues, PRs, code search, and more)",
   "icon": "https://github.githubassets.com/assets/GitHub-Mark-ea2971cee799.png",
-  "unlisted": false,
+  "unlisted": true,
   "metadata": {
     "categories": [
       "Developer Tools",
