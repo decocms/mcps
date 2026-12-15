@@ -1059,6 +1059,52 @@
     }
   },
   {
+    "id": "deco/ab-report",
+    "title": "Painel A/B",
+    "description": "Painel do teste A/B da loja: conversão, receita e ticket de cada lado por dia, funil e pedidos, com o veredito estatístico e a leitura opcional da IA. Precisa da VTEX (pedidos) e do Google Analytics 4 (visitas por lado), ligados nas configurações do app. Instale em cada projeto que roda um teste; cada projeto guarda os próprios dados.",
+    "is_public": true,
+    "_meta": {
+      "mcp.mesh": {
+        "verified": false,
+        "friendly_name": "Painel A/B",
+        "short_description": "Painel do teste A/B entre duas versões da loja, com VTEX e GA4.",
+        "owner": "deco",
+        "has_remote": true,
+        "has_oauth": false,
+        "tags": [
+          "ab-test",
+          "vtex",
+          "ga4",
+          "analytics",
+          "dashboard"
+        ],
+        "categories": [
+          "Analytics"
+        ],
+        "readme": "Painel do teste A/B entre duas versões da loja. Mostra a conversão (pedidos da VTEX ÷ visitas do GA4) de cada lado com margem de erro e o veredito estatístico, receita, ticket e pedidos por dia, o funil por etapa e por device, a lista de pedidos com o lado de cada um e uma leitura opcional da IA. A VTEX e o Google Analytics 4 entram como conexões do Studio, escolhidas nas configurações do app; o painel lê com o token de quem abre e não guarda credenciais. Instale em cada projeto que roda um teste: cada projeto guarda os próprios dados."
+      }
+    },
+    "server": {
+      "name": "ab-report",
+      "title": "Painel A/B",
+      "description": "Painel do teste A/B da loja: conversão, receita e ticket de cada lado por dia, funil e pedidos, com o veredito estatístico e a leitura opcional da IA. Precisa da VTEX (pedidos) e do Google Analytics 4 (visitas por lado), ligados nas configurações do app. Instale em cada projeto que roda um teste; cada projeto guarda os próprios dados.",
+      "icons": [
+        {
+          "src": "https://ab-report.deco.site/icon.svg"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "HTTP",
+          "url": "https://ab-report.deco.site/api/mcp",
+          "name": "ab-report",
+          "title": "Painel A/B",
+          "description": "Painel do teste A/B da loja: conversão, receita e ticket de cada lado por dia, funil e pedidos, com o veredito estatístico e a leitura opcional da IA. Precisa da VTEX (pedidos) e do Google Analytics 4 (visitas por lado), ligados nas configurações do app. Instale em cada projeto que roda um teste; cada projeto guarda os próprios dados."
+        }
+      ]
+    }
+  },
+  {
     "id": "deco/ai-gateway",
     "title": "Deco AI Gateway",
     "description": "LLM gateway with automatic OpenRouter API key provisioning per organization. Each org gets its own isolated key for cost tracking and spending visibility.",
