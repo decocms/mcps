@@ -1065,7 +1065,7 @@
     "is_public": true,
     "_meta": {
       "mcp.mesh": {
-        "verified": false,
+        "verified": true,
         "friendly_name": "Painel A/B",
         "short_description": "Painel do teste A/B entre duas versões da loja, com VTEX e GA4.",
         "owner": "deco",

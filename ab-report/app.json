@@ -9,10 +9,10 @@
   "description": "Painel do teste A/B da loja: conversão, receita e ticket de cada lado por dia, funil e pedidos, com o veredito estatístico e a leitura opcional da IA. Precisa da VTEX (pedidos) e do Google Analytics 4 (visitas por lado), ligados nas configurações do app. Instale em cada projeto que roda um teste; cada projeto guarda os próprios dados.",
   "icon": "https://ab-report.deco.site/icon.svg",
   "unlisted": false,
-  "official": false,
   "metadata": {
     "categories": ["Analytics"],
-    "official": false,
+    "official": true,
+    "verified": true,
     "tags": ["ab-test", "vtex", "ga4", "analytics", "dashboard"],
     "short_description": "Painel do teste A/B entre duas versões da loja, com VTEX e GA4.",
     "mesh_description": "Painel do teste A/B entre duas versões da loja. Mostra a conversão (pedidos da VTEX ÷ visitas do GA4) de cada lado com margem de erro e o veredito estatístico, receita, ticket e pedidos por dia, o funil por etapa e por device, a lista de pedidos com o lado de cada um e uma leitura opcional da IA. A VTEX e o Google Analytics 4 entram como conexões do Studio, escolhidas nas configurações do app; o painel lê com o token de quem abre e não guarda credenciais. Instale em cada projeto que roda um teste: cada projeto guarda os próprios dados."
