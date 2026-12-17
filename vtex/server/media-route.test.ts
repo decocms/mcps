@@ -33,7 +33,7 @@ describe("serveVideo", () => {
 
   test("serves the stored bytes as video/mp4, passing Range through", async () => {
     const fetchImpl = upstream(206, {
-      "content-type": "text/plain",
+      "content-type": "application/octet-stream",
       "content-range": "bytes 0-4/1841",
       "content-length": "5",
       etag: '"abc"',
@@ -68,7 +68,7 @@ describe("serveVideo", () => {
     expect(res.body).toBeNull();
   });
 
-  test("serves only files stored as text/plain", async () => {
+  test("serves only files vtexassets sends as octet-stream or text/plain", async () => {
     const res = await serveVideo(
       new Request(ROUTE),
       upstream(200, { "content-type": "image/png" }) as unknown as typeof fetch,

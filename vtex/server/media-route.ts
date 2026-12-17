@@ -3,12 +3,14 @@
  *
  * file-manager-graphql's `uploadFile` takes no video, so the tool stores an
  * MP4's bytes as `<uuid>.txt` / `text/plain`, and vtexassets serves them back
- * with that type. Browsers (iOS Safari above all) will not play that, so this
- * route serves the same file as `video/mp4`, passing Range through so the
- * player can seek. Only names file-manager gives and files stored as
- * text/plain are served: this is not a general proxy.
+ * as `application/octet-stream`. Browsers (iOS Safari above all) will not play
+ * that, so this route serves the same bytes as `video/mp4`, passing Range
+ * through so the player can seek. Only names file-manager gives and files
+ * served as octet-stream or text/plain are served: this is not a general proxy.
  */
 
+// What vtexassets answers for a stored .txt (octet-stream today, text/plain in case it ever sends the stored type).
+const SERVED_AS = new Set(["application/octet-stream", "text/plain"]);
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** file-manager's stored name: `<uuid>___<md5>`. */
 const STORED_NAME =
@@ -83,7 +85,7 @@ export async function serveVideo(
 
   const ok = upstream.status === 200 || upstream.status === 206;
   const stored = upstream.headers.get("content-type")?.split(";")[0]?.trim();
-  if (ok && stored !== "text/plain") {
+  if (ok && !SERVED_AS.has(stored ?? "")) {
     await upstream.body?.cancel();
     return notFound();
   }
