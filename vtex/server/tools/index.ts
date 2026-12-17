@@ -13,6 +13,7 @@ import { searchCollections } from "./custom/search-collections.ts";
 import { listCollections } from "./custom/list-collections.ts";
 import { reorderCollection } from "./custom/reorder-collection.ts";
 import { updateProductSpecifications } from "./custom/update-product-specifications.ts";
+import { fileManagerUpload } from "./custom/file-manager-upload.ts";
 import { getOrdersTrend } from "./custom/orders-trend.ts";
 import {
   getHomeMetricsSummary,
@@ -57,6 +58,8 @@ const customFactories = [
   reorderCollection,
   // Bulk replace product specifications (PUT v2, missing from generated SDK)
   updateProductSpecifications,
+  // File Manager upload via VtexId session token (uploadFile ignores App Key headers)
+  fileManagerUpload,
   // Home dashboard orders trend (internal analytics service, not in OpenAPI specs)
   getOrdersTrend,
   // Home dashboard metrics summary, top viewed, and top products (internal analytics)

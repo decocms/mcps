@@ -114,6 +114,13 @@ Under the hood it does `POST /api/vtexid/apptoken/login` with
 `exp`, and hands it back. `VTEX_GET_ORDERS_TREND` is the reference consumer —
 reuse the helper for any other internal-endpoint tool.
 
+`VTEX_FILE_MANAGER_UPLOAD` uses the same token for the File Manager:
+`vtex.file-manager-graphql`'s `uploadFile` ignores the App Key headers and reads
+the caller from `VtexIdclientAutCookie`, so the tool sends a GraphQL multipart
+upload to `https://<account>.myvtex.com/_v/private/graphql/v1` with the minted
+token. No VTEX IO app is needed; the App Key's role must be allowed to write to
+the bucket (its `writeAccess` policy).
+
 ## Development
 
 ### Prerequisites
