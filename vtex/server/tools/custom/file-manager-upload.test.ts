@@ -3,7 +3,7 @@ import { _clearSessionCache } from "../../lib/vtexid-session.ts";
 import {
   acceptedUpload,
   buildPrivateGraphqlUrl,
-  buildUploadForm,
+  buildUploadBody,
   inputSchema,
   parseUploadResponse,
   UPLOAD_FILE_MUTATION,
@@ -26,12 +26,16 @@ describe("buildPrivateGraphqlUrl", () => {
   });
 });
 
-describe("buildUploadForm", () => {
+/** Parses a multipart body back, as IO's graphql-upload would. */
+const formOf = (upload: { body: BodyInit; contentType: string }) =>
+  new Response(upload.body, {
+    headers: { "content-type": upload.contentType },
+  }).formData();
+
+describe("buildUploadBody", () => {
   test("follows the GraphQL multipart request spec", async () => {
-    const form = buildUploadForm(
-      new Blob(["abc"], { type: "image/jpeg" }),
-      "banner.jpg",
-      "images",
+    const form = await formOf(
+      buildUploadBody(new Blob(["abc"]), "banner.jpg", "image/jpeg", "images"),
     );
     const operations = JSON.parse(form.get("operations") as string);
     expect(operations.query).toBe(UPLOAD_FILE_MUTATION);
@@ -45,6 +49,18 @@ describe("buildUploadForm", () => {
     const file = form.get("0") as File;
     expect(file.name).toBe("banner.jpg");
     expect(await file.text()).toBe("abc");
+  });
+
+  test("sends the part's Content-Type exactly as given", async () => {
+    const { body } = buildUploadBody(
+      new Blob(["x"]),
+      "a.txt",
+      "text/plain",
+      "images",
+    );
+    expect(await new Response(body).text()).toContain(
+      "\r\nContent-Type: text/plain\r\n\r\nx\r\n",
+    );
   });
 });
 
@@ -85,6 +101,7 @@ describe("acceptedUpload", () => {
 
   test("refuses video and other formats the File Manager rejects", () => {
     expect(() => acceptedUpload("clip.mp4", "video/mp4")).toThrow(/^Video/);
+    expect(() => acceptedUpload("clip.webm", "video/webm")).toThrow(/^Video/);
     expect(() => acceptedUpload("photo.avif", "image/avif")).toThrow(/\.avif/);
   });
 
@@ -172,21 +189,66 @@ describe("uploadToFileManager", () => {
     expect(headers.Cookie).toBe("VtexIdclientAutCookie=session-token");
     expect(headers["X-VTEX-API-AppKey"]).toBeUndefined();
     expect(headers["X-VTEX-API-AppToken"]).toBeUndefined();
-    expect(upload.init?.body).toBeInstanceOf(FormData);
+    expect(headers["Content-Type"]).toStartWith(
+      "multipart/form-data; boundary=",
+    );
   });
 
-  test("refuses video before minting a token", async () => {
+  test("refuses a file named .mp4 that is not an MP4, before minting a token", async () => {
     const fetchMock = mock(async () => Response.json({}));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     await expect(
       uploadToFileManager(
         creds,
-        new Blob(["abc"], { type: "video/mp4" }),
+        new Blob(["not a video at all"], { type: "video/mp4" }),
         "clip.mp4",
         "images",
       ),
-    ).rejects.toThrow(/Video is not accepted/);
+    ).rejects.toThrow(/not an MP4/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("stores an MP4 as text/plain and returns the route that plays it", async () => {
+    const stored =
+      "0b3c7a8e-1f2d-4c5b-9a6e-7d8f9e0a1b2c___0123456789abcdef0123456789abcdef";
+    let sent = "";
+    globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
+      if (String(url).includes("/api/vtexid/apptoken/login")) {
+        return Response.json({ token: "session-token" });
+      }
+      sent = await new Response(init?.body).text();
+      return Response.json({
+        data: {
+          uploadFile: {
+            fileUrl: `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/images/${stored}.txt`,
+            mimetype: "text/plain",
+            encoding: "7bit",
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+    const mp4 = new Uint8Array([
+      0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+    ]);
+
+    const result = await uploadToFileManager(
+      creds,
+      new Blob([mp4], { type: "video/mp4" }),
+      "Clip.MP4",
+      "images",
+      () => "https://vtex.example.workers.dev",
+    );
+
+    expect(result).toEqual({
+      fileUrl: `https://vtex.example.workers.dev/media/lojafarm/${stored}.mp4`,
+      mimetype: "video/mp4",
+      encoding: "7bit",
+      storedUrl: `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/images/${stored}.txt`,
+    });
+    expect(sent).toContain(
+      'filename="video.txt"\r\nContent-Type: text/plain\r\n\r\n',
+    );
+    expect(sent).toContain("ftypisom");
   });
 
   test("refuses files over the 4 MB limit before minting a token", async () => {

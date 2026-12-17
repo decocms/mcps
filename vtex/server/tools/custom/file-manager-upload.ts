@@ -18,6 +18,7 @@ import {
   getVtexIdSessionToken,
   vtexIdAuthHeaders,
 } from "../../lib/vtexid-session.ts";
+import { mediaOrigin, videoRouteUrl } from "../../media-route.ts";
 import type { Env, VTEXCredentials } from "../../types/env.ts";
 
 const TOOL_ID = "VTEX_FILE_MANAGER_UPLOAD";
@@ -33,8 +34,8 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 /**
  * The only extensions `uploadFile` takes, each with the one Content-Type it
  * must come with (file-manager-graphql `isValidFileFormat`). It answers
- * "Invalid file format" for anything else, so video (mp4/webm) can never be
- * stored through it.
+ * "Invalid file format" for anything else; an MP4 goes as text/plain (see
+ * uploadToFileManager).
  */
 export const ACCEPTED_TYPES: Record<string, string> = {
   png: "image/png",
@@ -65,7 +66,7 @@ export function acceptedUpload(filename: string, contentType?: string) {
   if (!expected) {
     const kind = declared?.startsWith("video/") ? "Video" : `".${extension}"`;
     throw new Error(
-      `${kind} is not accepted by the VTEX File Manager (uploadFile takes only ${Object.keys(ACCEPTED_TYPES).join(", ")}).`,
+      `${kind} is not accepted by the VTEX File Manager (uploadFile takes only ${Object.keys(ACCEPTED_TYPES).join(", ")}; video only as MP4).`,
     );
   }
   if (
@@ -92,21 +93,35 @@ export function buildPrivateGraphqlUrl(accountName: string): string {
 
 /**
  * GraphQL multipart request (spec: jaydenseric/graphql-multipart-request-spec),
- * the format IO's graphql-upload expects for `Upload!` variables.
+ * the format IO's graphql-upload expects for `Upload!` variables. Written by
+ * hand, not with FormData: file-manager-graphql compares the part's
+ * Content-Type exactly, and some runtimes (Bun) send `text/plain` as
+ * `text/plain;charset=utf-8`.
  */
-export function buildUploadForm(file: Blob, filename: string, bucket: string) {
-  const form = new FormData();
-  form.append(
-    "operations",
-    JSON.stringify({
-      operationName: "UploadFile",
-      query: UPLOAD_FILE_MUTATION,
-      variables: { file: null, bucket },
-    }),
-  );
-  form.append("map", JSON.stringify({ "0": ["variables.file"] }));
-  form.append("0", file, filename);
-  return form;
+export function buildUploadBody(
+  file: Blob,
+  filename: string,
+  contentType: string,
+  bucket: string,
+) {
+  const boundary = `----vtex-mcp-${crypto.randomUUID()}`;
+  const field = (name: string, value: string) =>
+    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+  const body = new Blob([
+    field(
+      "operations",
+      JSON.stringify({
+        operationName: "UploadFile",
+        query: UPLOAD_FILE_MUTATION,
+        variables: { file: null, bucket },
+      }),
+    ),
+    field("map", JSON.stringify({ "0": ["variables.file"] })),
+    `--${boundary}\r\nContent-Disposition: form-data; name="0"; filename="${filename.replace(/["\r\n]/g, "_")}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+    file,
+    `\r\n--${boundary}--\r\n`,
+  ]);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
 interface UploadFileResponse {
@@ -204,30 +219,57 @@ async function loadSource(input: {
   });
 }
 
+const isVideoUpload = (filename: string, contentType?: string) =>
+  /\.mp4$/i.test(filename) ||
+  contentType?.split(";")[0]?.trim().toLowerCase() === "video/mp4";
+
+/** An MP4 opens with an `ftyp` box: its type sits at bytes 4 to 8. */
+export async function isMp4(file: Blob): Promise<boolean> {
+  const head = new Uint8Array(await file.slice(4, 8).arrayBuffer());
+  return String.fromCharCode(...head) === "ftyp";
+}
+
+/**
+ * Stores a file through `uploadFile`. An MP4, which `uploadFile` does not
+ * take, is stored as `text/plain` and comes back as the worker's
+ * `/media/...mp4` URL, which plays it as `video/mp4` (see media-route.ts).
+ */
 export async function uploadToFileManager(
   creds: VTEXCredentials,
   file: Blob,
   filename: string,
   bucket: string,
+  origin: () => string = mediaOrigin,
 ) {
   // Refuse what uploadFile would refuse before minting a token or sending bytes.
-  const accepted = acceptedUpload(filename, file.type);
+  const video = isVideoUpload(filename, file.type);
+  if (video && !(await isMp4(file))) {
+    throw new Error("Only MP4 video is accepted, and this file is not an MP4.");
+  }
+  const accepted = video
+    ? { filename: "video.txt", contentType: "text/plain" }
+    : acceptedUpload(filename, file.type);
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error(
       `File is larger than ${MAX_UPLOAD_BYTES} bytes, the VTEX File Manager upload limit.`,
     );
   }
-  // The multipart part must carry the exact Content-Type the extension maps to.
-  const part = new Blob([file], { type: accepted.contentType });
 
   const token = await getVtexIdSessionToken(creds);
   // The token is the credential here; the App Key headers are left out on purpose.
   const headers = vtexIdAuthHeaders(creds.accountName, token);
+  // The part carries the exact Content-Type the extension maps to.
+  const upload = buildUploadBody(
+    file,
+    accepted.filename,
+    accepted.contentType,
+    bucket,
+  );
 
   const response = await fetch(buildPrivateGraphqlUrl(creds.accountName), {
     method: "POST",
-    headers,
-    body: buildUploadForm(part, accepted.filename, bucket),
+    headers: { ...headers, "Content-Type": upload.contentType },
+    body: upload.body,
     redirect: "error",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
@@ -246,7 +288,15 @@ export async function uploadToFileManager(
       `VTEX File Manager upload failed: ${response.status} - ${text.slice(0, 500)}`,
     );
   }
-  return parseUploadResponse(body);
+  const stored = parseUploadResponse(body);
+  return video
+    ? {
+        ...stored,
+        fileUrl: videoRouteUrl(origin(), stored.fileUrl),
+        mimetype: "video/mp4",
+        storedUrl: stored.fileUrl,
+      }
+    : stored;
 }
 
 export const inputSchema = z
@@ -288,12 +338,16 @@ export const fileManagerUpload = (_env: Env) =>
   createTool({
     id: TOOL_ID,
     description:
-      "Upload an image (png, jpg, gif, webp, svg) or document (pdf, doc(x), xls(x), txt) up to 4 MB to the store's VTEX File Manager and return its public vtexassets URL. Video is not accepted by the File Manager. Works with the connection's App Key/Token: they are exchanged for a VtexId session token under the hood, so no VTEX IO app is needed. The App Key's role must be allowed to write to the bucket.",
+      "Upload an image (png, jpg, gif, webp, svg), an MP4 video or a document (pdf, doc(x), xls(x), txt) up to 4 MB to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support (the File Manager does not take video, so it is stored as text/plain). Works with the connection's App Key/Token: they are exchanged for a VtexId session token under the hood, so no VTEX IO app is needed. The App Key's role must be allowed to write to the bucket.",
     inputSchema,
     outputSchema: z.object({
       fileUrl: z.string(),
       mimetype: z.string(),
       encoding: z.string(),
+      storedUrl: z
+        .string()
+        .optional()
+        .describe("For an MP4: where the File Manager stores its bytes."),
     }),
     execute: async ({ context, runtimeContext }) => {
       // Per-request env, see lib/tool-adapter.ts.
