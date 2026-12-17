@@ -1,32 +1,31 @@
 /**
  * Plays the videos `VTEX_FILE_MANAGER_UPLOAD` stores.
  *
- * file-manager-graphql's `uploadFile` takes no video, so the tool stores an
- * MP4's bytes as `<uuid>.txt` / `text/plain`, and vtexassets serves them back
- * as `application/octet-stream`. Browsers (iOS Safari above all) will not play
- * that, so this route serves the same bytes as `video/mp4`, passing Range
- * through so the player can seek. Only names file-manager gives and files
- * served as octet-stream or text/plain are served: this is not a general proxy.
+ * The tool stores an MP4 in file-manager as `videos/<uuid>.mp4`, and
+ * vtexassets serves it back as `application/octet-stream`. Browsers (iOS
+ * Safari above all) will not play that, so this route serves the same bytes as
+ * `video/mp4`, passing Range through so the player can seek. Only names
+ * file-manager gives, in that folder, are served: this is not a general proxy.
  */
 
-// What vtexassets answers for a stored .txt (octet-stream today, text/plain in case it ever sends the stored type).
-const SERVED_AS = new Set(["application/octet-stream", "text/plain"]);
+// What vtexassets answers for a stored MP4: octet-stream today, video/mp4 if it ever sends the stored type.
+const SERVED_AS = new Set(["application/octet-stream", "video/mp4"]);
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** file-manager's stored name: `<uuid>___<md5>`. */
 const STORED_NAME =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}___[0-9a-f]{32}$/;
 const ROUTE = /^\/media\/([^/]+)\/([^/]+)\.mp4$/;
 const STORED_PATH =
-  /^\/assets\/vtex\.file-manager-graphql\/[a-z0-9-]+\/([^/]+)\.txt$/;
+  /^\/assets\/vtex\.file-manager-graphql\/videos\/([^/]+)\.mp4$/;
 
 export const MEDIA_PREFIX = "/media/";
 
 const storedUrl = (account: string, name: string) =>
-  `https://${account}.vtexassets.com/assets/vtex.file-manager-graphql/images/${name}.txt`;
+  `https://${account}.vtexassets.com/assets/vtex.file-manager-graphql/videos/${name}.mp4`;
 
 /**
  * The playable URL of a video the tool stored, from the `fileUrl`
- * `uploadFile` returned (`https://<account>.vtexassets.com/.../<name>.txt`).
+ * file-manager returned (`https://<account>.vtexassets.com/.../videos/<name>.mp4`).
  */
 export function videoRouteUrl(origin: string, fileUrl: string): string {
   const url = new URL(fileUrl);

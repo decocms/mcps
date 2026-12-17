@@ -1,12 +1,15 @@
 /**
  * Upload a file to the store's VTEX File Manager.
  *
- * `vtex.file-manager-graphql` `uploadFile` ignores the `X-VTEX-API-AppKey` /
- * `X-VTEX-API-AppToken` headers: it reads the caller from the
- * `VtexIdclientAutCookie` and lets file-manager check it against the bucket's
- * `writeAccess`. So we exchange the connection's App Key/Token for a VtexId
- * session token (`lib/vtexid-session.ts`) and send the file as a GraphQL
- * multipart upload with that token. No VTEX IO app has to be installed.
+ * Writes straight to `vtex.file-manager` (`PUT .../assets/<bucket>/save/...`
+ * on app.io.vtex.com), the same call a VTEX IO app makes with its own token.
+ * Here the credential is a VtexId session token minted from the connection's
+ * App Key/Token (`lib/vtexid-session.ts`): the router takes it from outside IO
+ * and file-manager checks it against License Manager. So no VTEX IO app is
+ * needed, and unlike `vtex.file-manager-graphql` `uploadFile` (images and
+ * documents only, 4 MB) this takes MP4 video. vtexassets serves a stored MP4
+ * as application/octet-stream, which iOS Safari will not play, so a video
+ * comes back as this server's /media route (media-route.ts).
  */
 import { createTool } from "@decocms/runtime/tools";
 import { z } from "zod";
@@ -14,29 +17,26 @@ import {
   assertValidCredentials,
   resolveCredentials,
 } from "../../lib/client-factory.ts";
-import {
-  getVtexIdSessionToken,
-  vtexIdAuthHeaders,
-} from "../../lib/vtexid-session.ts";
+import { getVtexIdSessionToken } from "../../lib/vtexid-session.ts";
 import { mediaOrigin, videoRouteUrl } from "../../media-route.ts";
 import type { Env, VTEXCredentials } from "../../types/env.ts";
 
 const TOOL_ID = "VTEX_FILE_MANAGER_UPLOAD";
 
-/**
- * file-manager-graphql cuts every upload at 4 * 1e6 bytes (`maxFileSizeMB`:
- * 4); anything larger fails there, so it is refused here before buffering.
- */
-export const MAX_UPLOAD_BYTES = 4_000_000;
+/** The bucket the admin's own uploads live in; every account has it. */
+export const BUCKET = "vtex.file-manager-graphql";
+
+/** Images and documents: the same 4 MB the admin's upload allows. */
+export const MAX_FILE_BYTES = 4_000_000;
+/** Video: file-manager refuses PUT bodies over 30,000,000 bytes. */
+export const MAX_VIDEO_BYTES = 30_000_000;
+// ponytail: base64 in a JSON body costs about 3x its size in a 128 MB Worker,
+// so it stops at 15 MB; larger files come by sourceUrl (held once, as bytes).
+export const MAX_BASE64_BYTES = 15_000_000;
 const SOURCE_FETCH_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-/**
- * The only extensions `uploadFile` takes, each with the one Content-Type it
- * must come with (file-manager-graphql `isValidFileFormat`). It answers
- * "Invalid file format" for anything else; an MP4 goes as text/plain (see
- * uploadToFileManager).
- */
+/** What the tool stores, by extension. Images and video are also checked by their bytes. */
 export const ACCEPTED_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -44,6 +44,7 @@ export const ACCEPTED_TYPES: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   svg: "image/svg+xml",
+  mp4: "video/mp4",
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -52,145 +53,119 @@ export const ACCEPTED_TYPES: Record<string, string> = {
   txt: "text/plain",
 };
 
+const ascii = (b: Uint8Array, start: number, len: number) =>
+  String.fromCharCode(...b.subarray(start, start + len));
+
+const MP4_BRANDS = /^(isom|iso[2-9]|mp41|mp42|avc1|dash|M4V |mmp4)$/;
+
+/** The bytes' real type for images and MP4, so a renamed file cannot pass. */
+function bytesMatch(ext: string, b: Uint8Array): boolean {
+  switch (ext) {
+    case "png":
+      return b[0] === 0x89 && ascii(b, 1, 3) === "PNG";
+    case "jpg":
+    case "jpeg":
+      return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+    case "gif":
+      return /^GIF8[79]a$/.test(ascii(b, 0, 6));
+    case "webp":
+      return ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 4) === "WEBP";
+    case "mp4":
+      return ascii(b, 4, 4) === "ftyp" && MP4_BRANDS.test(ascii(b, 8, 4));
+    case "svg": {
+      const head = new TextDecoder()
+        .decode(b.subarray(0, 4096))
+        .replace(/^\uFEFF/, "")
+        .trimStart();
+      return head.startsWith("<") && /<svg[\s>]/i.test(head);
+    }
+    default:
+      return true;
+  }
+}
+
+// ponytail: denylist, not a sanitizer. Callers hold the store's own key, and
+// files are served from <account>.vtexassets.com, not the store origin.
+const UNSAFE_SVG =
+  /<script|<foreignObject|<iframe|<embed|<object|<handler|\son[a-z]+\s*=|javascript:|data:text\/html|<!ENTITY/i;
+
 /**
- * The file name and Content-Type `uploadFile` will accept for this file, or a
- * clear error before any request. The extension is lowercased (the app checks
- * it case-sensitively, so `banner.PNG` would be refused) and the Content-Type
- * comes from the extension, since the app requires that exact pair.
+ * Where and how a file is stored, or a clear error before any request: the
+ * extension must be accepted, the bytes must match it, and the size must fit.
  */
-export function acceptedUpload(filename: string, contentType?: string) {
-  const dot = filename.lastIndexOf(".");
-  const extension = filename.slice(dot + 1).toLowerCase();
-  const expected = ACCEPTED_TYPES[extension];
-  const declared = contentType?.split(";")[0]?.trim().toLowerCase();
-  if (!expected) {
-    const kind = declared?.startsWith("video/") ? "Video" : `".${extension}"`;
+export function checkUpload(filename: string, bytes: Uint8Array) {
+  const ext = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
+  const contentType = ACCEPTED_TYPES[ext];
+  if (!contentType) {
     throw new Error(
-      `${kind} is not accepted by the VTEX File Manager (uploadFile takes only ${Object.keys(ACCEPTED_TYPES).join(", ")}; video only as MP4).`,
+      `".${ext}" is not accepted (the tool takes ${Object.keys(ACCEPTED_TYPES).join(", ")}; video only as MP4).`,
     );
   }
-  if (
-    declared &&
-    declared !== "application/octet-stream" &&
-    declared !== expected
-  ) {
-    throw new Error(
-      `Content-Type ${declared} does not match ".${extension}" (VTEX File Manager expects ${expected}).`,
-    );
+  if (!bytesMatch(ext, bytes)) {
+    throw new Error(`The file's content does not match ".${ext}".`);
+  }
+  const video = ext === "mp4";
+  const max = video ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+  if (bytes.byteLength > max) {
+    throw new Error(`File is larger than ${max} bytes.`);
+  }
+  if (ext === "svg" && UNSAFE_SVG.test(new TextDecoder().decode(bytes))) {
+    throw new Error("This SVG is not accepted: it carries scripts or links.");
   }
   return {
-    filename: `${filename.slice(0, dot)}.${extension}`,
-    contentType: expected,
+    ext,
+    contentType,
+    video,
+    folder: video
+      ? "videos"
+      : contentType.startsWith("image/")
+        ? "images"
+        : "files",
   };
 }
 
-export const UPLOAD_FILE_MUTATION =
-  'mutation UploadFile($file: Upload!, $bucket: String) @context(provider: "vtex.file-manager-graphql") { uploadFile(file: $file, bucket: $bucket) { fileUrl mimetype encoding } }';
-
-export function buildPrivateGraphqlUrl(accountName: string): string {
-  return `https://${accountName}.myvtex.com/_v/private/graphql/v1`;
-}
-
-/**
- * GraphQL multipart request (spec: jaydenseric/graphql-multipart-request-spec),
- * the format IO's graphql-upload expects for `Upload!` variables. Written by
- * hand, not with FormData: file-manager-graphql compares the part's
- * Content-Type exactly, and some runtimes (Bun) send `text/plain` as
- * `text/plain;charset=utf-8`.
- */
-export function buildUploadBody(
-  file: Blob,
-  filename: string,
-  contentType: string,
-  bucket: string,
+export function buildSaveUrl(
+  accountName: string,
+  folder: string,
+  name: string,
 ) {
-  const boundary = `----vtex-mcp-${crypto.randomUUID()}`;
-  const field = (name: string, value: string) =>
-    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
-  const body = new Blob([
-    field(
-      "operations",
-      JSON.stringify({
-        operationName: "UploadFile",
-        query: UPLOAD_FILE_MUTATION,
-        variables: { file: null, bucket },
-      }),
-    ),
-    field("map", JSON.stringify({ "0": ["variables.file"] })),
-    `--${boundary}\r\nContent-Disposition: form-data; name="0"; filename="${filename.replace(/["\r\n]/g, "_")}"\r\nContent-Type: ${contentType}\r\n\r\n`,
-    file,
-    `\r\n--${boundary}--\r\n`,
-  ]);
-  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+  return `https://app.io.vtex.com/vtex.file-manager/v0/${accountName}/master/assets/${BUCKET}/save/${folder}/${name}`;
 }
 
-interface UploadFileResponse {
-  data?: {
-    uploadFile?: { fileUrl: string; mimetype: string; encoding: string } | null;
-  } | null;
-  errors?: {
-    message?: string;
-    extensions?: {
-      status?: number;
-      exception?: { status?: number; response?: { status?: number } };
-    };
-  }[];
-}
-
-/** The HTTP status file-manager answered with, from the GraphQL error's extensions. */
-function upstreamStatus(error: NonNullable<UploadFileResponse["errors"]>[0]) {
-  const ext = error.extensions;
-  return (
-    ext?.status ?? ext?.exception?.status ?? ext?.exception?.response?.status
-  );
-}
-
-export function parseUploadResponse(body: UploadFileResponse) {
-  if (body.errors?.length) {
-    const message = body.errors
-      .map((e) => {
-        const status = upstreamStatus(e);
-        return status ? `${e.message ?? "unknown"} (${status})` : e.message;
-      })
-      .join("; ");
-    // A write the bucket's policy refuses comes back as a generic "Fail to
-    // save file". An Admin user's VtexId token passes the default `images`
-    // policy; an App Key token only does when its role is allowed to write.
-    const accessHint = /fail to save file|40[13]/i.test(message)
-      ? " The File Manager refused this identity: the App Key's role must be allowed to write to the bucket (its writeAccess policy)."
-      : "";
+/** file-manager answers 201 with the public URL, as a JSON string or plain text. */
+export function parseSaveResponse(text: string, accountName: string): string {
+  let url: unknown = text.trim();
+  try {
+    url = JSON.parse(url as string);
+  } catch {}
+  if (
+    typeof url !== "string" ||
+    !url.startsWith(`https://${accountName}.vtexassets.com/assets/`)
+  ) {
     throw new Error(
-      `VTEX File Manager rejected the upload: ${message}.${accessHint}`,
+      `VTEX File Manager returned no file URL: ${text.slice(0, 200)}`,
     );
   }
-  const file = body.data?.uploadFile;
-  if (!file?.fileUrl) {
-    throw new Error("VTEX File Manager returned no fileUrl for the upload.");
-  }
-  return file;
+  return url;
 }
 
-function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
+function decodeBase64(value: string): Uint8Array {
   const raw = value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
-  const binary = atob(raw);
-  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+  return Buffer.from(raw, "base64");
 }
 
 async function loadSource(input: {
   sourceUrl?: string;
   contentBase64?: string;
-  mimeType?: string;
-}): Promise<Blob> {
+}): Promise<Uint8Array> {
   if (input.contentBase64) {
-    const bytes = decodeBase64(input.contentBase64);
-    if (bytes.byteLength > MAX_UPLOAD_BYTES) {
-      throw new Error(`File is larger than ${MAX_UPLOAD_BYTES} bytes.`);
+    // 4 base64 characters per 3 bytes: refuse before decoding.
+    if (input.contentBase64.length * 0.75 > MAX_BASE64_BYTES + 3) {
+      throw new Error(
+        `File is larger than ${MAX_BASE64_BYTES} bytes, the base64 limit: pass it as sourceUrl (up to ${MAX_VIDEO_BYTES} bytes for MP4).`,
+      );
     }
-    return new Blob([bytes], {
-      type: input.mimeType ?? "application/octet-stream",
-    });
+    return decodeBase64(input.contentBase64);
   }
 
   const url = new URL(input.sourceUrl!);
@@ -203,100 +178,68 @@ async function loadSource(input: {
   if (!response.ok) {
     throw new Error(`Fetching sourceUrl failed: ${response.status}`);
   }
-  const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > MAX_UPLOAD_BYTES) {
-    throw new Error(`File is larger than ${MAX_UPLOAD_BYTES} bytes.`);
+  if (Number(response.headers.get("content-length") ?? 0) > MAX_VIDEO_BYTES) {
+    throw new Error(`File is larger than ${MAX_VIDEO_BYTES} bytes.`);
   }
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength > MAX_UPLOAD_BYTES) {
-    throw new Error(`File is larger than ${MAX_UPLOAD_BYTES} bytes.`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > MAX_VIDEO_BYTES) {
+    throw new Error(`File is larger than ${MAX_VIDEO_BYTES} bytes.`);
   }
-  return new Blob([buffer], {
-    type:
-      input.mimeType ??
-      response.headers.get("content-type") ??
-      "application/octet-stream",
-  });
-}
-
-const isVideoUpload = (filename: string, contentType?: string) =>
-  /\.mp4$/i.test(filename) ||
-  contentType?.split(";")[0]?.trim().toLowerCase() === "video/mp4";
-
-/** An MP4 opens with an `ftyp` box: its type sits at bytes 4 to 8. */
-export async function isMp4(file: Blob): Promise<boolean> {
-  const head = new Uint8Array(await file.slice(4, 8).arrayBuffer());
-  return String.fromCharCode(...head) === "ftyp";
+  return bytes;
 }
 
 /**
- * Stores a file through `uploadFile`. An MP4, which `uploadFile` does not
- * take, is stored as `text/plain` and comes back as the worker's
- * `/media/...mp4` URL, which plays it as `video/mp4` (see media-route.ts).
+ * Stores a file in the File Manager and returns its URL: vtexassets for an
+ * image or document, the worker's `/media/...mp4` route for a video.
  */
 export async function uploadToFileManager(
   creds: VTEXCredentials,
-  file: Blob,
+  bytes: Uint8Array,
   filename: string,
-  bucket: string,
   origin: () => string = mediaOrigin,
 ) {
-  // Refuse what uploadFile would refuse before minting a token or sending bytes.
-  const video = isVideoUpload(filename, file.type);
-  if (video && !(await isMp4(file))) {
-    throw new Error("Only MP4 video is accepted, and this file is not an MP4.");
-  }
-  const accepted = video
-    ? { filename: "video.txt", contentType: "text/plain" }
-    : acceptedUpload(filename, file.type);
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error(
-      `File is larger than ${MAX_UPLOAD_BYTES} bytes, the VTEX File Manager upload limit.`,
-    );
-  }
-
+  // Refuse what we would not store before minting a token or sending bytes.
+  const file = checkUpload(filename, bytes);
   const token = await getVtexIdSessionToken(creds);
-  // The token is the credential here; the App Key headers are left out on purpose.
-  const headers = vtexIdAuthHeaders(creds.accountName, token);
-  // The part carries the exact Content-Type the extension maps to.
-  const upload = buildUploadBody(
-    file,
-    accepted.filename,
-    accepted.contentType,
-    bucket,
+
+  const response = await fetch(
+    buildSaveUrl(
+      creds.accountName,
+      file.folder,
+      `${crypto.randomUUID()}.${file.ext}`,
+    ),
+    {
+      method: "PUT",
+      headers: {
+        Authorization: token,
+        VtexIdclientAutCookie: token,
+        "Content-Type": file.contentType,
+        "X-Vtex-Use-Https": "true",
+      },
+      body: bytes as BodyInit,
+      redirect: "error",
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    },
   );
-
-  const response = await fetch(buildPrivateGraphqlUrl(creds.accountName), {
-    method: "POST",
-    headers: { ...headers, "Content-Type": upload.contentType },
-    body: upload.body,
-    redirect: "error",
-    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-  });
-
   const text = await response.text();
-  let body: UploadFileResponse;
-  try {
-    body = JSON.parse(text) as UploadFileResponse;
-  } catch {
+  if (response.status === 401 || response.status === 403) {
     throw new Error(
-      `VTEX File Manager upload failed: ${response.status} - ${text.slice(0, 500)}`,
+      `The VTEX File Manager refused this identity (${response.status}). The App Key's role needs the License Manager resource "Upload Image".`,
     );
   }
-  if (!response.ok && !body.errors?.length) {
+  if (!response.ok) {
     throw new Error(
-      `VTEX File Manager upload failed: ${response.status} - ${text.slice(0, 500)}`,
+      `VTEX File Manager upload failed: ${response.status} - ${text.slice(0, 300)}`,
     );
   }
-  const stored = parseUploadResponse(body);
-  return video
+  const storedUrl = parseSaveResponse(text, creds.accountName);
+  return file.video
     ? {
-        ...stored,
-        fileUrl: videoRouteUrl(origin(), stored.fileUrl),
-        mimetype: "video/mp4",
-        storedUrl: stored.fileUrl,
+        fileUrl: videoRouteUrl(origin(), storedUrl),
+        mimetype: file.contentType,
+        storedUrl,
       }
-    : stored;
+    : { fileUrl: storedUrl, mimetype: file.contentType };
 }
 
 export const inputSchema = z
@@ -306,7 +249,7 @@ export const inputSchema = z
       .min(1)
       .regex(/\.[A-Za-z0-9]+$/, "filename needs an extension, e.g. banner.jpg")
       .describe(
-        "File name with extension (e.g. banner.jpg). File Manager derives the extension from it.",
+        "File name with extension (e.g. banner.jpg). The extension decides the type; the stored name is random.",
       ),
     sourceUrl: z
       .string()
@@ -322,13 +265,7 @@ export const inputSchema = z
     mimeType: z
       .string()
       .optional()
-      .describe(
-        "Content type, e.g. image/jpeg. Defaults to the sourceUrl response's Content-Type.",
-      ),
-    bucket: z
-      .string()
-      .default("images")
-      .describe('File Manager bucket. Defaults to "images".'),
+      .describe("Ignored: the type comes from the extension and the bytes."),
   })
   .refine((v) => Boolean(v.sourceUrl) !== Boolean(v.contentBase64), {
     message: "Pass exactly one of sourceUrl or contentBase64.",
@@ -338,16 +275,15 @@ export const fileManagerUpload = (_env: Env) =>
   createTool({
     id: TOOL_ID,
     description:
-      "Upload an image (png, jpg, gif, webp, svg), an MP4 video or a document (pdf, doc(x), xls(x), txt) up to 4 MB to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support (the File Manager does not take video, so it is stored as text/plain). Works with the connection's App Key/Token: they are exchanged for a VtexId session token under the hood, so no VTEX IO app is needed. The App Key's role must be allowed to write to the bucket.",
+      "Upload an image (png, jpg, gif, webp, svg) or document (pdf, doc(x), xls(x), txt) up to 4 MB, or an MP4 video up to 30 MB (by sourceUrl; base64 stops at 15 MB), to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support so every browser plays it. Works with the connection's App Key/Token (exchanged for a VtexId session token), so no VTEX IO app is needed. The App Key's role needs the License Manager resource \"Upload Image\".",
     inputSchema,
     outputSchema: z.object({
       fileUrl: z.string(),
       mimetype: z.string(),
-      encoding: z.string(),
       storedUrl: z
         .string()
         .optional()
-        .describe("For an MP4: where the File Manager stores its bytes."),
+        .describe("For an MP4: the vtexassets URL of the stored bytes."),
     }),
     execute: async ({ context, runtimeContext }) => {
       // Per-request env, see lib/tool-adapter.ts.
@@ -355,12 +291,7 @@ export const fileManagerUpload = (_env: Env) =>
       const credentials = resolveCredentials(env.MESH_REQUEST_CONTEXT?.state);
       assertValidCredentials(credentials, TOOL_ID);
 
-      const file = await loadSource(context);
-      return uploadToFileManager(
-        credentials,
-        file,
-        context.filename,
-        context.bucket,
-      );
+      const bytes = await loadSource(context);
+      return uploadToFileManager(credentials, bytes, context.filename);
     },
   });

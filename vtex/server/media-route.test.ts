@@ -3,19 +3,20 @@ import { serveVideo, videoRouteUrl } from "./media-route.ts";
 
 const NAME =
   "0b3c7a8e-1f2d-4c5b-9a6e-7d8f9e0a1b2c___0123456789abcdef0123456789abcdef";
-const STORED = `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/images/${NAME}.txt`;
+const STORED = `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/videos/${NAME}.mp4`;
 const ROUTE = `https://vtex.example.workers.dev/media/lojafarm/${NAME}.mp4`;
 
 describe("videoRouteUrl", () => {
-  test("maps a stored text/plain file to its .mp4 route", () => {
+  test("maps a stored MP4 to its route", () => {
     expect(videoRouteUrl("https://vtex.example.workers.dev", STORED)).toBe(
       ROUTE,
     );
   });
 
-  test("refuses URLs that are not a File Manager .txt", () => {
+  test("refuses URLs that are not a stored video", () => {
     for (const url of [
-      STORED.replace(".txt", ".png"),
+      STORED.replace(".mp4", ".png"),
+      STORED.replace("/videos/", "/images/"),
       STORED.replace("vtexassets.com", "example.com"),
       STORED.replace(NAME, "whatever"),
     ]) {
@@ -59,7 +60,7 @@ describe("serveVideo", () => {
     const res = await serveVideo(
       new Request(ROUTE, { method: "HEAD" }),
       upstream(200, {
-        "content-type": "text/plain",
+        "content-type": "application/octet-stream",
         "content-length": "1841",
       }) as unknown as typeof fetch,
     );
@@ -68,7 +69,7 @@ describe("serveVideo", () => {
     expect(res.body).toBeNull();
   });
 
-  test("serves only files vtexassets sends as octet-stream or text/plain", async () => {
+  test("serves only what vtexassets sends as octet-stream or video/mp4", async () => {
     const res = await serveVideo(
       new Request(ROUTE),
       upstream(200, { "content-type": "image/png" }) as unknown as typeof fetch,
@@ -77,7 +78,9 @@ describe("serveVideo", () => {
   });
 
   test("refuses names file-manager never gives, without fetching", async () => {
-    const fetchImpl = upstream(200, { "content-type": "text/plain" });
+    const fetchImpl = upstream(200, {
+      "content-type": "application/octet-stream",
+    });
     for (const path of [
       "/media/lojafarm/whatever.mp4",
       `/media/evil.com/${NAME}.mp4`,
