@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { _clearSessionCache } from "../../lib/vtexid-session.ts";
 import {
+  acceptedUpload,
   buildPrivateGraphqlUrl,
   buildUploadForm,
   inputSchema,
@@ -70,6 +71,45 @@ describe("parseUploadResponse", () => {
   });
 });
 
+describe("acceptedUpload", () => {
+  test("lowercases the extension and takes its Content-Type", () => {
+    expect(acceptedUpload("Banner.PNG", "image/png")).toEqual({
+      filename: "Banner.png",
+      contentType: "image/png",
+    });
+    expect(acceptedUpload("hero.jpeg", "application/octet-stream")).toEqual({
+      filename: "hero.jpeg",
+      contentType: "image/jpeg",
+    });
+  });
+
+  test("refuses video and other formats the File Manager rejects", () => {
+    expect(() => acceptedUpload("clip.mp4", "video/mp4")).toThrow(/^Video/);
+    expect(() => acceptedUpload("photo.avif", "image/avif")).toThrow(/\.avif/);
+  });
+
+  test("refuses a Content-Type that does not match the extension", () => {
+    expect(() => acceptedUpload("banner.png", "image/jpeg")).toThrow(
+      /does not match/,
+    );
+  });
+});
+
+describe("parseUploadResponse access errors", () => {
+  test("adds the upstream status and the access hint", () => {
+    expect(() =>
+      parseUploadResponse({
+        errors: [
+          {
+            message: "Fail to save file",
+            extensions: { exception: { status: 403 } },
+          },
+        ],
+      }),
+    ).toThrow(/Fail to save file \(403\).*writeAccess/);
+  });
+});
+
 describe("inputSchema", () => {
   test("requires exactly one source", () => {
     expect(inputSchema.safeParse({ filename: "a.jpg" }).success).toBe(false);
@@ -133,6 +173,34 @@ describe("uploadToFileManager", () => {
     expect(headers["X-VTEX-API-AppKey"]).toBeUndefined();
     expect(headers["X-VTEX-API-AppToken"]).toBeUndefined();
     expect(upload.init?.body).toBeInstanceOf(FormData);
+  });
+
+  test("refuses video before minting a token", async () => {
+    const fetchMock = mock(async () => Response.json({}));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(
+      uploadToFileManager(
+        creds,
+        new Blob(["abc"], { type: "video/mp4" }),
+        "clip.mp4",
+        "images",
+      ),
+    ).rejects.toThrow(/Video is not accepted/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("refuses files over the 4 MB limit before minting a token", async () => {
+    const fetchMock = mock(async () => Response.json({}));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(
+      uploadToFileManager(
+        creds,
+        new Blob([new Uint8Array(4_000_001)], { type: "image/png" }),
+        "big.png",
+        "images",
+      ),
+    ).rejects.toThrow(/larger than 4000000/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test("throws with the status on a non-JSON failure", async () => {

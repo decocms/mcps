@@ -22,10 +22,66 @@ import type { Env, VTEXCredentials } from "../../types/env.ts";
 
 const TOOL_ID = "VTEX_FILE_MANAGER_UPLOAD";
 
-/** Upper bound for what we buffer in the Worker; file-manager enforces its own limit. */
-export const MAX_UPLOAD_BYTES = 30_000_000;
+/**
+ * file-manager-graphql cuts every upload at 4 * 1e6 bytes (`maxFileSizeMB`:
+ * 4); anything larger fails there, so it is refused here before buffering.
+ */
+export const MAX_UPLOAD_BYTES = 4_000_000;
 const SOURCE_FETCH_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
+
+/**
+ * The only extensions `uploadFile` takes, each with the one Content-Type it
+ * must come with (file-manager-graphql `isValidFileFormat`). It answers
+ * "Invalid file format" for anything else, so video (mp4/webm) can never be
+ * stored through it.
+ */
+export const ACCEPTED_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  txt: "text/plain",
+};
+
+/**
+ * The file name and Content-Type `uploadFile` will accept for this file, or a
+ * clear error before any request. The extension is lowercased (the app checks
+ * it case-sensitively, so `banner.PNG` would be refused) and the Content-Type
+ * comes from the extension, since the app requires that exact pair.
+ */
+export function acceptedUpload(filename: string, contentType?: string) {
+  const dot = filename.lastIndexOf(".");
+  const extension = filename.slice(dot + 1).toLowerCase();
+  const expected = ACCEPTED_TYPES[extension];
+  const declared = contentType?.split(";")[0]?.trim().toLowerCase();
+  if (!expected) {
+    const kind = declared?.startsWith("video/") ? "Video" : `".${extension}"`;
+    throw new Error(
+      `${kind} is not accepted by the VTEX File Manager (uploadFile takes only ${Object.keys(ACCEPTED_TYPES).join(", ")}).`,
+    );
+  }
+  if (
+    declared &&
+    declared !== "application/octet-stream" &&
+    declared !== expected
+  ) {
+    throw new Error(
+      `Content-Type ${declared} does not match ".${extension}" (VTEX File Manager expects ${expected}).`,
+    );
+  }
+  return {
+    filename: `${filename.slice(0, dot)}.${extension}`,
+    contentType: expected,
+  };
+}
 
 export const UPLOAD_FILE_MUTATION =
   'mutation UploadFile($file: Upload!, $bucket: String) @context(provider: "vtex.file-manager-graphql") { uploadFile(file: $file, bucket: $bucket) { fileUrl mimetype encoding } }';
@@ -57,14 +113,39 @@ interface UploadFileResponse {
   data?: {
     uploadFile?: { fileUrl: string; mimetype: string; encoding: string } | null;
   } | null;
-  errors?: { message?: string }[];
+  errors?: {
+    message?: string;
+    extensions?: {
+      status?: number;
+      exception?: { status?: number; response?: { status?: number } };
+    };
+  }[];
+}
+
+/** The HTTP status file-manager answered with, from the GraphQL error's extensions. */
+function upstreamStatus(error: NonNullable<UploadFileResponse["errors"]>[0]) {
+  const ext = error.extensions;
+  return (
+    ext?.status ?? ext?.exception?.status ?? ext?.exception?.response?.status
+  );
 }
 
 export function parseUploadResponse(body: UploadFileResponse) {
   if (body.errors?.length) {
-    const message = body.errors.map((e) => e.message ?? "unknown").join("; ");
+    const message = body.errors
+      .map((e) => {
+        const status = upstreamStatus(e);
+        return status ? `${e.message ?? "unknown"} (${status})` : e.message;
+      })
+      .join("; ");
+    // A write the bucket's policy refuses comes back as a generic "Fail to
+    // save file". An Admin user's VtexId token passes the default `images`
+    // policy; an App Key token only does when its role is allowed to write.
+    const accessHint = /fail to save file|40[13]/i.test(message)
+      ? " The File Manager refused this identity: the App Key's role must be allowed to write to the bucket (its writeAccess policy)."
+      : "";
     throw new Error(
-      `VTEX File Manager rejected the upload: ${message}. If this is an access error, check the bucket's writeAccess policy and that the App Key's role can write to the File Manager.`,
+      `VTEX File Manager rejected the upload: ${message}.${accessHint}`,
     );
   }
   const file = body.data?.uploadFile;
@@ -129,6 +210,16 @@ export async function uploadToFileManager(
   filename: string,
   bucket: string,
 ) {
+  // Refuse what uploadFile would refuse before minting a token or sending bytes.
+  const accepted = acceptedUpload(filename, file.type);
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `File is larger than ${MAX_UPLOAD_BYTES} bytes, the VTEX File Manager upload limit.`,
+    );
+  }
+  // The multipart part must carry the exact Content-Type the extension maps to.
+  const part = new Blob([file], { type: accepted.contentType });
+
   const token = await getVtexIdSessionToken(creds);
   // The token is the credential here; the App Key headers are left out on purpose.
   const headers = vtexIdAuthHeaders(creds.accountName, token);
@@ -136,7 +227,7 @@ export async function uploadToFileManager(
   const response = await fetch(buildPrivateGraphqlUrl(creds.accountName), {
     method: "POST",
     headers,
-    body: buildUploadForm(file, filename, bucket),
+    body: buildUploadForm(part, accepted.filename, bucket),
     redirect: "error",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
@@ -197,7 +288,7 @@ export const fileManagerUpload = (_env: Env) =>
   createTool({
     id: TOOL_ID,
     description:
-      "Upload a file (image, video, ...) to the store's VTEX File Manager and return its public vtexassets URL. Works with the connection's App Key/Token: they are exchanged for a VtexId session token under the hood, so no VTEX IO app is needed. The App Key needs write access to the File Manager bucket.",
+      "Upload an image (png, jpg, gif, webp, svg) or document (pdf, doc(x), xls(x), txt) up to 4 MB to the store's VTEX File Manager and return its public vtexassets URL. Video is not accepted by the File Manager. Works with the connection's App Key/Token: they are exchanged for a VtexId session token under the hood, so no VTEX IO app is needed. The App Key's role must be allowed to write to the bucket.",
     inputSchema,
     outputSchema: z.object({
       fileUrl: z.string(),
