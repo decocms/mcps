@@ -5,6 +5,7 @@ import { createGoogleOAuth } from "@decocms/mcps-shared/google-oauth";
 
 import { tools } from "./tools/index.ts";
 import { createGetAppsScriptConfigTool } from "./tools/apps-script.ts";
+import { perRequestTool } from "./lib/per-request-tool.ts";
 import { triggers } from "./lib/trigger-store.ts";
 import {
   isSupabaseConfigured,
@@ -44,11 +45,11 @@ const runtime = withRuntime<Env, typeof StateSchema, Registry>({
     },
   },
   tools: (env: Env) => [
-    ...tools.map((createTool) => createTool(env)),
+    ...tools.map((createTool) => perRequestTool(createTool, env)),
     // Trigger config tools (TRIGGER_CONFIGURE / TRIGGER_UNCONFIGURE) and the
     // Apps Script setup helper — only on the OAuth app, not the shared index.
     ...triggers.tools(),
-    createGetAppsScriptConfigTool(env),
+    perRequestTool(createGetAppsScriptConfigTool, env),
   ],
   oauth: createGoogleOAuth({
     scopes: [GOOGLE_SCOPES.CALENDAR, GOOGLE_SCOPES.CALENDAR_EVENTS],

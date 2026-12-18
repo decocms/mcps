@@ -15,7 +15,7 @@ const runtime = withRuntime<Env, typeof StateSchema, Registry>({
     scopes: [],
     state: StateSchema,
   },
-  tools: (env: Env) => tools.map((createTool) => createTool(env)),
+  tools,
   prompts: () => prompts,
   // Google's Workspace MCPs only accept OAuth clients marked "agentic". These
   // optional vars let this MCP use its own agentic client instead of the

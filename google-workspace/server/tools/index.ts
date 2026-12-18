@@ -1,5 +1,5 @@
 /**
- * Aggregates tool factories for every Google service we proxy. Each backend
+ * Aggregates the tools for every Google service we proxy. Each backend
  * MCP's tools/list snapshot lives in ./generated/<service>.json — re-run
  * `bun run generate-tools` to refresh.
  *

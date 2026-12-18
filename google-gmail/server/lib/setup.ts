@@ -28,6 +28,7 @@ import {
   setLastHistoryId,
   setRefreshTokenForConnection,
 } from "./oauth-store.ts";
+import type { AppContext } from "@decocms/runtime/tools";
 import type { Env } from "../types/env.ts";
 
 interface KVNamespaceLike {
@@ -147,8 +148,16 @@ export async function ensureGmailSetup(
  * returns the accessToken so the tool can keep going. Throws the same
  * "Not authenticated" error as the old getGoogleAccessToken if the
  * Bearer is missing.
+ *
+ * Takes the `runtimeContext` that the runtime passes to `execute` for
+ * the call being served. The runtime keeps tool definitions for the
+ * life of the isolate, so an `env` captured when a tool was built
+ * belongs to whichever request built it, not to the current caller.
  */
-export async function getAccessTokenWithSetup(env: Env): Promise<string> {
+export async function getAccessTokenWithSetup(
+  runtimeContext: AppContext,
+): Promise<string> {
+  const env = runtimeContext.env as unknown as Env;
   const authorization = env.MESH_REQUEST_CONTEXT?.authorization;
   if (!authorization) {
     throw new Error("Not authenticated. Please authorize with Gmail first.");
