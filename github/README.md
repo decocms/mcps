@@ -128,7 +128,7 @@ Each added host is one more origin that can receive a user's authorization
 `code`, so add only hosts you control or trust to the same degree as
 `decocms.com`.
 
-`PUBLIC_BASE_URL` is the origin used to build the absolute `tokenEndpoint` that `MINT_REPO_TOKEN` returns; it must point at this deployment. The synthetic refresh flow also needs the `REPO_GRANTS` KV namespace bound in `wrangler.toml` (create with `bunx wrangler kv namespace create REPO_GRANTS`).
+`PUBLIC_BASE_URL` is the origin used to build the absolute `tokenEndpoint` that `MINT_REPO_TOKEN` returns; it must point at this deployment. The synthetic refresh flow also needs the `REPO_GRANTS` KV namespace bound in `wrangler.jsonc` (create with `bunx wrangler kv namespace create REPO_GRANTS`).
 
 ### Running locally
 

@@ -209,7 +209,7 @@ async function handle(
     console.warn(
       "[repo-grant] REPO_GRANTS KV binding is not configured; synthetic " +
         "refresh grants will not persist and token refresh will fail. Add the " +
-        "REPO_GRANTS namespace in wrangler.toml.",
+        "REPO_GRANTS namespace in wrangler.jsonc.",
     );
   }
 
