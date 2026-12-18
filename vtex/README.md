@@ -114,6 +114,14 @@ Under the hood it does `POST /api/vtexid/apptoken/login` with
 `exp`, and hands it back. `VTEX_GET_ORDERS_TREND` is the reference consumer —
 reuse the helper for any other internal-endpoint tool.
 
+`VTEX_FILE_MANAGER_UPLOAD` uses the same token to `PUT` the file straight to
+`vtex.file-manager` on `app.io.vtex.com` (bucket `vtex.file-manager-graphql`).
+No VTEX IO app is needed; the App Key's role needs the License Manager resource
+"Upload Image". It takes png, jpg, gif, webp and documents up to 4 MB, and MP4
+up to 30 MB (no SVG). It only uses the credentials in the connection's token,
+never the Worker's `VTEX_*` env. Studio uses the raw route
+`POST /file-manager/upload`, and stored MP4s play through `GET /media/...`.
+
 ## Development
 
 ### Prerequisites
