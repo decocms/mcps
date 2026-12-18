@@ -16,6 +16,7 @@
 import { getVtexIdSessionToken } from "./lib/vtexid-session.ts";
 import {
   MAX_VIDEO_BYTES,
+  stateCredentials,
   uploadToFileManager,
 } from "./tools/custom/file-manager-upload.ts";
 import type { Env } from "./types/env.ts";
@@ -82,17 +83,10 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
 
   // Only what the caller's token carries: the Worker's own VTEX_* env vars
   // must never serve an anonymous request.
-  const state = env.MESH_REQUEST_CONTEXT?.state as
-    | { accountName?: string; appKey?: string; appToken?: string }
-    | undefined;
-  if (!state?.accountName || !state.appKey || !state.appToken) {
+  const creds = stateCredentials(env.MESH_REQUEST_CONTEXT?.state);
+  if (!creds) {
     return fail(401, "A VTEX connection token is required.");
   }
-  const creds = {
-    accountName: state.accountName,
-    appKey: state.appKey,
-    appToken: state.appToken,
-  };
   try {
     await getVtexIdSessionToken(creds);
   } catch {

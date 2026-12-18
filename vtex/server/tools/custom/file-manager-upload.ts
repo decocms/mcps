@@ -13,10 +13,6 @@
  */
 import { createTool } from "@decocms/runtime/tools";
 import { z } from "zod";
-import {
-  assertValidCredentials,
-  resolveCredentials,
-} from "../../lib/client-factory.ts";
 import { getVtexIdSessionToken } from "../../lib/vtexid-session.ts";
 import { mediaOrigin, videoRouteUrl } from "../../media-route.ts";
 import type { Env, VTEXCredentials } from "../../types/env.ts";
@@ -36,14 +32,17 @@ export const MAX_BASE64_BYTES = 15_000_000;
 const SOURCE_FETCH_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-/** What the tool stores, by extension. Images and video are also checked by their bytes. */
+/**
+ * What the tool stores, by extension. Images and video are also checked by
+ * their bytes. No SVG: it can carry script (an entity-encoded `javascript:`
+ * passes any denylist), and vtexassets would serve it as a live document.
+ */
 export const ACCEPTED_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
-  svg: "image/svg+xml",
   mp4: "video/mp4",
   pdf: "application/pdf",
   doc: "application/msword",
@@ -72,22 +71,26 @@ function bytesMatch(ext: string, b: Uint8Array): boolean {
       return ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 4) === "WEBP";
     case "mp4":
       return ascii(b, 4, 4) === "ftyp" && MP4_BRANDS.test(ascii(b, 8, 4));
-    case "svg": {
-      const head = new TextDecoder()
-        .decode(b.subarray(0, 4096))
-        .replace(/^\uFEFF/, "")
-        .trimStart();
-      return head.startsWith("<") && /<svg[\s>]/i.test(head);
-    }
     default:
       return true;
   }
 }
 
-// ponytail: denylist, not a sanitizer. Callers hold the store's own key, and
-// files are served from <account>.vtexassets.com, not the store origin.
-const UNSAFE_SVG =
-  /<script|<foreignObject|<iframe|<embed|<object|<handler|\son[a-z]+\s*=|javascript:|data:text\/html|<!ENTITY/i;
+/**
+ * The connection's own credentials, from the request's token state only.
+ * Never the Worker's VTEX_* env (`resolveCredentials` falls back to it): a
+ * caller with no token must not write to the Worker's account.
+ */
+export function stateCredentials(
+  state: Partial<VTEXCredentials> | undefined,
+): VTEXCredentials | null {
+  if (!state?.accountName || !state.appKey || !state.appToken) return null;
+  return {
+    accountName: state.accountName,
+    appKey: state.appKey,
+    appToken: state.appToken,
+  };
+}
 
 /**
  * Where and how a file is stored, or a clear error before any request: the
@@ -108,9 +111,6 @@ export function checkUpload(filename: string, bytes: Uint8Array) {
   const max = video ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
   if (bytes.byteLength > max) {
     throw new Error(`File is larger than ${max} bytes.`);
-  }
-  if (ext === "svg" && UNSAFE_SVG.test(new TextDecoder().decode(bytes))) {
-    throw new Error("This SVG is not accepted: it carries scripts or links.");
   }
   return {
     ext,
@@ -275,7 +275,7 @@ export const fileManagerUpload = (_env: Env) =>
   createTool({
     id: TOOL_ID,
     description:
-      "Upload an image (png, jpg, gif, webp, svg) or document (pdf, doc(x), xls(x), txt) up to 4 MB, or an MP4 video up to 30 MB (by sourceUrl; base64 stops at 15 MB), to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support so every browser plays it. Works with the connection's App Key/Token (exchanged for a VtexId session token), so no VTEX IO app is needed. The App Key's role needs the License Manager resource \"Upload Image\".",
+      "Upload an image (png, jpg, gif, webp) or document (pdf, doc(x), xls(x), txt) up to 4 MB, or an MP4 video up to 30 MB (by sourceUrl; base64 stops at 15 MB), to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support so every browser plays it. Works with the connection's App Key/Token (exchanged for a VtexId session token), so no VTEX IO app is needed. The App Key's role needs the License Manager resource \"Upload Image\".",
     inputSchema,
     outputSchema: z.object({
       fileUrl: z.string(),
@@ -288,8 +288,12 @@ export const fileManagerUpload = (_env: Env) =>
     execute: async ({ context, runtimeContext }) => {
       // Per-request env, see lib/tool-adapter.ts.
       const env = runtimeContext.env as Env;
-      const credentials = resolveCredentials(env.MESH_REQUEST_CONTEXT?.state);
-      assertValidCredentials(credentials, TOOL_ID);
+      const credentials = stateCredentials(env.MESH_REQUEST_CONTEXT?.state);
+      if (!credentials) {
+        throw new Error(
+          `${TOOL_ID} needs the connection's accountName, appKey and appToken.`,
+        );
+      }
 
       const bytes = await loadSource(context);
       return uploadToFileManager(credentials, bytes, context.filename);

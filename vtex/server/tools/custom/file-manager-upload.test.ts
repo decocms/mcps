@@ -7,6 +7,7 @@ import {
   MAX_FILE_BYTES,
   MAX_VIDEO_BYTES,
   parseSaveResponse,
+  stateCredentials,
   uploadToFileManager,
 } from "./file-manager-upload.ts";
 
@@ -84,13 +85,33 @@ describe("checkUpload", () => {
     );
   });
 
-  test("refuses an SVG with scripts", () => {
-    expect(checkUpload("a.svg", bytes("<svg></svg>")).contentType).toBe(
-      "image/svg+xml",
+  test("refuses SVG, even one with no script in plain text", () => {
+    expect(() => checkUpload("a.svg", bytes("<svg></svg>"))).toThrow(
+      /not accepted/,
     );
     expect(() =>
-      checkUpload("a.svg", bytes("<svg><script>x</script></svg>")),
-    ).toThrow(/scripts/);
+      checkUpload(
+        "a.svg",
+        bytes('<svg><a href="&#106;avascript:alert(1)"><rect/></a></svg>'),
+      ),
+    ).toThrow(/not accepted/);
+  });
+});
+
+describe("stateCredentials", () => {
+  test("takes the token's credentials only, never the Worker's env", () => {
+    process.env.VTEX_ACCOUNT_NAME = "worker-default";
+    process.env.VTEX_APP_KEY = "worker-key";
+    process.env.VTEX_APP_TOKEN = "worker-token";
+    try {
+      expect(stateCredentials(undefined)).toBeNull();
+      expect(stateCredentials({ accountName: "lojafarm" })).toBeNull();
+      expect(stateCredentials({ ...creds, extra: 1 } as never)).toEqual(creds);
+    } finally {
+      delete process.env.VTEX_ACCOUNT_NAME;
+      delete process.env.VTEX_APP_KEY;
+      delete process.env.VTEX_APP_TOKEN;
+    }
   });
 });
 
