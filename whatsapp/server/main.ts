@@ -9,6 +9,7 @@
  */
 import { BindingOf, type DefaultEnv, withRuntime } from "@decocms/runtime";
 import { serve } from "@decocms/mcps-shared/serve";
+import { oauthBrokerHardening } from "@decocms/mcps-shared/oauth-broker";
 import { z } from "zod";
 import type { Registry } from "@decocms/mcps-shared/registry";
 
@@ -61,6 +62,7 @@ export const LAZY_DEFAULT_PHONE_NUMBER_ID = "957005920822800"; // lmao
 const mcpRuntime = withRuntime<RuntimeEnv, typeof StateSchema, Registry>({
   tools: [],
   oauth: {
+    ...oauthBrokerHardening(),
     mode: "PKCE",
     authorizationServer: "http://wa.me",
     authorizationUrl: (callbackUrl: string) => {

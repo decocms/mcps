@@ -17,8 +17,8 @@
     "./constants": "./server/constants.ts"
   },
   "dependencies": {
-    "@decocms/runtime": "^1.2.6",
-    "zod": "^4.0.0"
+    "@decocms/runtime": "^3.1.0",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@decocms/mcps-shared": "workspace:*",

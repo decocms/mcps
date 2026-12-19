@@ -64,6 +64,7 @@ Set as Worker secrets (`wrangler secret put`) or, for local dev, in `.dev.vars`:
 MICROSOFT_TENANT_ID=organizations   # or your specific tenant id
 MICROSOFT_CLIENT_ID=<azure-app-client-id>
 MICROSOFT_CLIENT_SECRET=<azure-app-client-secret>
+OAUTH_STATE_SECRET=<openssl rand -hex 32>   # seals OAuth state/code; required
 ```
 
 ### Running locally
@@ -85,5 +86,6 @@ bunx wrangler kv namespace create TEAMS_KV   # paste the id into wrangler.toml
 bunx wrangler secret put MICROSOFT_TENANT_ID
 bunx wrangler secret put MICROSOFT_CLIENT_ID
 bunx wrangler secret put MICROSOFT_CLIENT_SECRET
+bunx wrangler secret put OAUTH_STATE_SECRET
 bun run deploy
 ```
