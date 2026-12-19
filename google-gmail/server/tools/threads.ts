@@ -6,7 +6,6 @@
 
 import { createPrivateTool } from "@decocms/runtime/tools";
 import { z } from "zod";
-import type { Env } from "../types/env.ts";
 import { GmailClient, getAccessTokenWithSetup } from "../lib/gmail-client.ts";
 
 // ============================================================================
@@ -39,235 +38,229 @@ const ThreadSchema = z.object({
 // List Threads Tool
 // ============================================================================
 
-export const createListThreadsTool = (env: Env) =>
-  createPrivateTool({
-    id: "gmail_list_conversations",
-    description:
-      "List email conversations (threads) from Gmail. A conversation groups all related emails together (replies, forwards, etc.).",
-    inputSchema: z.object({
-      maxResults: z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(500)
-        .optional()
-        .describe("Maximum number of threads to return (default: 50)"),
-      pageToken: z.string().optional().describe("Token for pagination"),
-      q: z
-        .string()
-        .optional()
-        .describe(
-          "Gmail search query (e.g., 'is:unread', 'from:john@example.com')",
-        ),
-      labelIds: z
-        .array(z.string())
-        .optional()
-        .describe("Filter by label IDs (e.g., ['INBOX'])"),
-      includeSpamTrash: z
-        .boolean()
-        .optional()
-        .describe("Include threads from SPAM and TRASH"),
-    }),
-    outputSchema: z.object({
-      threads: z
-        .array(
-          z.object({
-            id: z.string().describe("Thread ID"),
-            snippet: z.string().optional().describe("Thread snippet"),
-            historyId: z.string().optional().describe("History ID"),
-          }),
-        )
-        .describe("List of threads"),
-      nextPageToken: z.string().optional().describe("Token for next page"),
-    }),
-    execute: async ({ context }) => {
-      const client = new GmailClient({
-        accessToken: await getAccessTokenWithSetup(env),
-      });
+export const listThreadsTool = createPrivateTool({
+  id: "gmail_list_conversations",
+  description:
+    "List email conversations (threads) from Gmail. A conversation groups all related emails together (replies, forwards, etc.).",
+  inputSchema: z.object({
+    maxResults: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe("Maximum number of threads to return (default: 50)"),
+    pageToken: z.string().optional().describe("Token for pagination"),
+    q: z
+      .string()
+      .optional()
+      .describe(
+        "Gmail search query (e.g., 'is:unread', 'from:john@example.com')",
+      ),
+    labelIds: z
+      .array(z.string())
+      .optional()
+      .describe("Filter by label IDs (e.g., ['INBOX'])"),
+    includeSpamTrash: z
+      .boolean()
+      .optional()
+      .describe("Include threads from SPAM and TRASH"),
+  }),
+  outputSchema: z.object({
+    threads: z
+      .array(
+        z.object({
+          id: z.string().describe("Thread ID"),
+          snippet: z.string().optional().describe("Thread snippet"),
+          historyId: z.string().optional().describe("History ID"),
+        }),
+      )
+      .describe("List of threads"),
+    nextPageToken: z.string().optional().describe("Token for next page"),
+  }),
+  execute: async ({ context, runtimeContext }) => {
+    const client = new GmailClient({
+      accessToken: await getAccessTokenWithSetup(runtimeContext),
+    });
 
-      const result = await client.listThreads({
-        maxResults: context.maxResults,
-        pageToken: context.pageToken,
-        q: context.q,
-        labelIds: context.labelIds,
-        includeSpamTrash: context.includeSpamTrash,
-      });
+    const result = await client.listThreads({
+      maxResults: context.maxResults,
+      pageToken: context.pageToken,
+      q: context.q,
+      labelIds: context.labelIds,
+      includeSpamTrash: context.includeSpamTrash,
+    });
 
-      return {
-        threads: result.threads,
-        nextPageToken: result.nextPageToken,
-      };
-    },
-  });
+    return {
+      threads: result.threads,
+      nextPageToken: result.nextPageToken,
+    };
+  },
+});
 
 // ============================================================================
 // Get Thread Tool
 // ============================================================================
 
-export const createGetThreadTool = (env: Env) =>
-  createPrivateTool({
-    id: "gmail_get_conversation",
-    description:
-      "Get a complete email conversation with all messages in the thread. Perfect for viewing entire email exchanges.",
-    inputSchema: z.object({
-      id: z.string().describe("Thread ID"),
-      format: z
-        .enum(["minimal", "full", "metadata"])
-        .optional()
-        .describe("Response format (default: full)"),
-    }),
-    outputSchema: z.object({
-      thread: ThreadSchema.describe("Thread with all messages"),
-    }),
-    execute: async ({ context }) => {
-      const client = new GmailClient({
-        accessToken: await getAccessTokenWithSetup(env),
-      });
+export const getThreadTool = createPrivateTool({
+  id: "gmail_get_conversation",
+  description:
+    "Get a complete email conversation with all messages in the thread. Perfect for viewing entire email exchanges.",
+  inputSchema: z.object({
+    id: z.string().describe("Thread ID"),
+    format: z
+      .enum(["minimal", "full", "metadata"])
+      .optional()
+      .describe("Response format (default: full)"),
+  }),
+  outputSchema: z.object({
+    thread: ThreadSchema.describe("Thread with all messages"),
+  }),
+  execute: async ({ context, runtimeContext }) => {
+    const client = new GmailClient({
+      accessToken: await getAccessTokenWithSetup(runtimeContext),
+    });
 
-      const thread = await client.getThread({
-        id: context.id,
-        format: context.format || "full",
-      });
+    const thread = await client.getThread({
+      id: context.id,
+      format: context.format || "full",
+    });
 
-      // Parse all messages in the thread
-      const messages = thread.messages?.map((msg) => {
-        const parsed = client.parseMessage(msg);
-        return {
-          id: parsed.id,
-          threadId: parsed.threadId,
-          labelIds: parsed.labelIds,
-          snippet: parsed.snippet,
-          from: parsed.from,
-          to: parsed.to,
-          subject: parsed.subject,
-          date: parsed.date,
-          bodyText: parsed.bodyText,
-        };
-      });
-
+    // Parse all messages in the thread
+    const messages = thread.messages?.map((msg) => {
+      const parsed = client.parseMessage(msg);
       return {
-        thread: {
-          id: thread.id,
-          snippet: thread.snippet,
-          historyId: thread.historyId,
-          messages,
-        },
+        id: parsed.id,
+        threadId: parsed.threadId,
+        labelIds: parsed.labelIds,
+        snippet: parsed.snippet,
+        from: parsed.from,
+        to: parsed.to,
+        subject: parsed.subject,
+        date: parsed.date,
+        bodyText: parsed.bodyText,
       };
-    },
-  });
+    });
+
+    return {
+      thread: {
+        id: thread.id,
+        snippet: thread.snippet,
+        historyId: thread.historyId,
+        messages,
+      },
+    };
+  },
+});
 
 // ============================================================================
 // Trash Thread Tool
 // ============================================================================
 
-export const createTrashThreadTool = (env: Env) =>
-  createPrivateTool({
-    id: "gmail_move_conversation_to_trash",
-    description:
-      "Move an entire email conversation (all messages in the thread) to trash.",
-    inputSchema: z.object({
-      id: z.string().describe("Thread ID to trash"),
-    }),
-    outputSchema: z.object({
-      success: z.boolean().describe("Whether operation was successful"),
-      message: z.string().describe("Result message"),
-    }),
-    execute: async ({ context }) => {
-      const client = new GmailClient({
-        accessToken: await getAccessTokenWithSetup(env),
-      });
+export const trashThreadTool = createPrivateTool({
+  id: "gmail_move_conversation_to_trash",
+  description:
+    "Move an entire email conversation (all messages in the thread) to trash.",
+  inputSchema: z.object({
+    id: z.string().describe("Thread ID to trash"),
+  }),
+  outputSchema: z.object({
+    success: z.boolean().describe("Whether operation was successful"),
+    message: z.string().describe("Result message"),
+  }),
+  execute: async ({ context, runtimeContext }) => {
+    const client = new GmailClient({
+      accessToken: await getAccessTokenWithSetup(runtimeContext),
+    });
 
-      await client.trashThread(context.id);
+    await client.trashThread(context.id);
 
-      return {
-        success: true,
-        message: `Thread ${context.id} moved to trash`,
-      };
-    },
-  });
+    return {
+      success: true,
+      message: `Thread ${context.id} moved to trash`,
+    };
+  },
+});
 
 // ============================================================================
 // Untrash Thread Tool
 // ============================================================================
 
-export const createUntrashThreadTool = (env: Env) =>
-  createPrivateTool({
-    id: "gmail_restore_conversation_from_trash",
-    description:
-      "Restore an entire email conversation from trash back to inbox.",
-    inputSchema: z.object({
-      id: z.string().describe("Thread ID to restore"),
-    }),
-    outputSchema: z.object({
-      success: z.boolean().describe("Whether operation was successful"),
-      message: z.string().describe("Result message"),
-    }),
-    execute: async ({ context }) => {
-      const client = new GmailClient({
-        accessToken: await getAccessTokenWithSetup(env),
-      });
+export const untrashThreadTool = createPrivateTool({
+  id: "gmail_restore_conversation_from_trash",
+  description: "Restore an entire email conversation from trash back to inbox.",
+  inputSchema: z.object({
+    id: z.string().describe("Thread ID to restore"),
+  }),
+  outputSchema: z.object({
+    success: z.boolean().describe("Whether operation was successful"),
+    message: z.string().describe("Result message"),
+  }),
+  execute: async ({ context, runtimeContext }) => {
+    const client = new GmailClient({
+      accessToken: await getAccessTokenWithSetup(runtimeContext),
+    });
 
-      await client.untrashThread(context.id);
+    await client.untrashThread(context.id);
 
-      return {
-        success: true,
-        message: `Thread ${context.id} restored from trash`,
-      };
-    },
-  });
+    return {
+      success: true,
+      message: `Thread ${context.id} restored from trash`,
+    };
+  },
+});
 
 // ============================================================================
 // Modify Thread Tool
 // ============================================================================
 
-export const createModifyThreadTool = (env: Env) =>
-  createPrivateTool({
-    id: "gmail_update_conversation_labels",
-    description:
-      "Add or remove labels from an entire email conversation. Use to archive, mark as read/unread, star, or organize conversations.",
-    inputSchema: z.object({
-      id: z.string().describe("Thread ID"),
-      addLabelIds: z
-        .array(z.string())
-        .optional()
-        .describe("Labels to add to all messages in thread"),
-      removeLabelIds: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Labels to remove from all messages (e.g., ['UNREAD'] to mark thread as read)",
-        ),
-    }),
-    outputSchema: z.object({
-      success: z.boolean().describe("Whether operation was successful"),
-      message: z.string().describe("Result message"),
-    }),
-    execute: async ({ context }) => {
-      const client = new GmailClient({
-        accessToken: await getAccessTokenWithSetup(env),
-      });
+export const modifyThreadTool = createPrivateTool({
+  id: "gmail_update_conversation_labels",
+  description:
+    "Add or remove labels from an entire email conversation. Use to archive, mark as read/unread, star, or organize conversations.",
+  inputSchema: z.object({
+    id: z.string().describe("Thread ID"),
+    addLabelIds: z
+      .array(z.string())
+      .optional()
+      .describe("Labels to add to all messages in thread"),
+    removeLabelIds: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Labels to remove from all messages (e.g., ['UNREAD'] to mark thread as read)",
+      ),
+  }),
+  outputSchema: z.object({
+    success: z.boolean().describe("Whether operation was successful"),
+    message: z.string().describe("Result message"),
+  }),
+  execute: async ({ context, runtimeContext }) => {
+    const client = new GmailClient({
+      accessToken: await getAccessTokenWithSetup(runtimeContext),
+    });
 
-      await client.modifyThread({
-        id: context.id,
-        addLabelIds: context.addLabelIds,
-        removeLabelIds: context.removeLabelIds,
-      });
+    await client.modifyThread({
+      id: context.id,
+      addLabelIds: context.addLabelIds,
+      removeLabelIds: context.removeLabelIds,
+    });
 
-      return {
-        success: true,
-        message: `Thread ${context.id} labels modified`,
-      };
-    },
-  });
+    return {
+      success: true,
+      message: `Thread ${context.id} labels modified`,
+    };
+  },
+});
 
 // ============================================================================
 // Export all thread tools
 // ============================================================================
 
 export const threadTools = [
-  createListThreadsTool,
-  createGetThreadTool,
-  createTrashThreadTool,
-  createUntrashThreadTool,
-  createModifyThreadTool,
+  listThreadsTool,
+  getThreadTool,
+  trashThreadTool,
+  untrashThreadTool,
+  modifyThreadTool,
 ];

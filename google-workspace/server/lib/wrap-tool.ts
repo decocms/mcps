@@ -11,9 +11,11 @@ import { getGoogleAccessToken } from "./env.ts";
 import { proxyMcpCall } from "./mcp-proxy.ts";
 
 /**
- * Build a deco tool factory from a Google MCP backend tool definition.
- * The returned tool, when executed, proxies tools/call to the upstream
- * backend with the user's Bearer token.
+ * Build a deco tool from a Google MCP backend tool definition. When
+ * executed, it proxies tools/call to the upstream backend with the Bearer
+ * token of the request being served, read from `runtimeContext`: the
+ * runtime keeps tool definitions for the life of the process, so an env
+ * captured at build time would belong to another caller.
  */
 export function wrapBackendTool(
   service: GoogleService,
@@ -25,21 +27,22 @@ export function wrapBackendTool(
   // returns under the `content` field per the MCP spec.
   const outputSchema = z.unknown();
 
-  return (env: Env) =>
-    createPrivateTool({
-      id,
-      description: def.description ?? `${service} ${def.name}`,
-      inputSchema,
-      outputSchema,
-      execute: async ({ context }) => {
-        const accessToken = getGoogleAccessToken(env);
-        const result = await proxyMcpCall(
-          BACKEND_MCPS[service],
-          def.name,
-          context,
-          accessToken,
-        );
-        return result;
-      },
-    });
+  return createPrivateTool({
+    id,
+    description: def.description ?? `${service} ${def.name}`,
+    inputSchema,
+    outputSchema,
+    execute: async ({ context, runtimeContext }) => {
+      const accessToken = getGoogleAccessToken(
+        runtimeContext.env as unknown as Env,
+      );
+      const result = await proxyMcpCall(
+        BACKEND_MCPS[service],
+        def.name,
+        context,
+        accessToken,
+      );
+      return result;
+    },
+  });
 }

@@ -187,9 +187,13 @@ const runtime = withRuntime<Env, typeof StateSchema, Registry>({
 
       return {
         ...tool,
+        // The runtime keeps the tools it built for the first request, so
+        // `env` above belongs to that request. Read the service account
+        // config from the request being served.
         // deno-lint-ignore no-explicit-any
         execute: async (args: any) => {
-          const state = env.MESH_REQUEST_CONTEXT?.state;
+          const requestEnv = args.runtimeContext.env as Env;
+          const state = requestEnv.MESH_REQUEST_CONTEXT?.state;
           const json = state?.SERVICE_ACCOUNT_JSON;
           const emails = (state?.IMPERSONATE_EMAILS ?? [])
             .map((e: string) => e.trim())
@@ -210,7 +214,7 @@ const runtime = withRuntime<Env, typeof StateSchema, Registry>({
               googleScopes,
               email,
             );
-            return createTool(withToken(env, token)).execute(args);
+            return createTool(withToken(requestEnv, token)).execute(args);
           };
 
           if (!shouldFanOut || emails.length === 1) {
