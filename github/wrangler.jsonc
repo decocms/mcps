@@ -1,0 +1,30 @@
+{
+  "name": "github-mcp",
+  "main": "server/main.ts",
+  "compatibility_date": "2025-06-17",
+  "compatibility_flags": ["nodejs_compat"],
+  // Explicit: the CP builder strips `routes`, which would flip the default back
+  // to true and expose a public *.workers.dev URL with no custom route.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "github-mcp.decocms.com", "custom_domain": true }],
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": true }
+  },
+  "kv_namespaces": [
+    // Durable mapping from GitHub installation ID to Mesh connection ID.
+    // Isolates on Workers are ephemeral, so an in-memory Map would lose
+    // mappings between webhook deliveries and cold starts.
+    // Create with: bunx wrangler kv namespace create INSTALLATIONS
+    { "binding": "INSTALLATIONS", "id": "c81656fe0e4347d39205c0f2103ca5c9" },
+    // Durable storage for synthetic repo-grant refresh tokens (prefix `grant:`).
+    // Each grant stores hashed-at-rest metadata with a sliding 90-day TTL.
+    // Create with: bunx wrangler kv namespace create REPO_GRANTS
+    { "binding": "REPO_GRANTS", "id": "800a6e64bcd14c11adc4ed5b45e76fb8" }
+  ]
+  // Secrets (set via the control plane SECRET_SET, never committed):
+  //   GITHUB_APP_ID, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+  //   GITHUB_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET
+  // Optional: PUBLIC_BASE_URL (defaults to https://github-mcp.decocms.com)
+}
