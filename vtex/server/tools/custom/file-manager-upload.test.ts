@@ -18,7 +18,6 @@ afterEach(() => {
 });
 
 const creds = { accountName: "lojafarm", appKey: "key", appToken: "secret" };
-const ORIGIN = () => "https://vtex.example.workers.dev";
 const NAME =
   "0b3c7a8e-1f2d-4c5b-9a6e-7d8f9e0a1b2c___0123456789abcdef0123456789abcdef";
 
@@ -31,14 +30,18 @@ const bytes = (...parts: (string | number[])[]) =>
 const PNG = bytes([0x89], "PNG\r\n\x1a\n");
 const MP4 = bytes([0, 0, 0, 0x20], "ftypisom");
 
-/** Answers the VtexId login, then the save with `answer`. */
-function vtex(answer: () => Response) {
+const REGISTERED = () =>
+  Response.json({ data: { createContent: { content: { id: "content-1" } } } });
+
+/** Answers the VtexId login, the save with `answer`, the Multimedia call with `gallery`. */
+function vtex(answer: () => Response, gallery: () => Response = REGISTERED) {
   const calls: { url: string; init?: RequestInit }[] = [];
   globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     if (String(url).includes("/api/vtexid/apptoken/login")) {
       return Response.json({ token: "session-token" });
     }
+    if (String(url).includes("/_v/private/graphql/v1")) return gallery();
     return answer();
   }) as unknown as typeof fetch;
   return calls;
@@ -153,10 +156,15 @@ describe("uploadToFileManager", () => {
     const stored = `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/images/${NAME}.png`;
     const calls = vtex(() => Response.json(stored, { status: 201 }));
 
-    const result = await uploadToFileManager(creds, PNG, "Banner.PNG", ORIGIN);
+    const result = await uploadToFileManager(creds, PNG, "Banner.PNG");
 
-    expect(result).toEqual({ fileUrl: stored, mimetype: "image/png" });
-    expect(calls).toHaveLength(2);
+    expect(result).toEqual({
+      fileUrl: stored,
+      mimetype: "image/png",
+      registration: "registered",
+      mediaId: "content-1",
+    });
+    expect(calls).toHaveLength(3);
     const save = calls[1]!;
     expect(save.url).toMatch(
       /^https:\/\/app\.io\.vtex\.com\/vtex\.file-manager\/v0\/lojafarm\/master\/assets\/vtex\.file-manager-graphql\/save\/images\/[0-9a-f-]{36}\.png$/,
@@ -171,17 +179,13 @@ describe("uploadToFileManager", () => {
     expect(save.init?.body).toBe(PNG);
   });
 
-  test("stores an MP4 as video/mp4 and returns the route that plays it", async () => {
+  test("stores an MP4 as video/mp4 and returns its vtexassets URL", async () => {
     const stored = `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/videos/${NAME}.mp4`;
     const calls = vtex(() => new Response(stored, { status: 201 }));
 
-    const result = await uploadToFileManager(creds, MP4, "Clip.MP4", ORIGIN);
+    const result = await uploadToFileManager(creds, MP4, "Clip.MP4");
 
-    expect(result).toEqual({
-      fileUrl: `https://vtex.example.workers.dev/media/lojafarm/${NAME}.mp4`,
-      mimetype: "video/mp4",
-      storedUrl: stored,
-    });
+    expect(result).toMatchObject({ fileUrl: stored, mimetype: "video/mp4" });
     expect(calls[1]!.url).toContain("/save/videos/");
     expect(
       (calls[1]!.init?.headers as Record<string, string>)["Content-Type"],
@@ -191,23 +195,81 @@ describe("uploadToFileManager", () => {
   test("refuses a bad file before minting a token", async () => {
     const calls = vtex(() => new Response(null, { status: 201 }));
     await expect(
-      uploadToFileManager(creds, bytes("nope"), "clip.mp4", ORIGIN),
+      uploadToFileManager(creds, bytes("nope"), "clip.mp4"),
     ).rejects.toThrow(/does not match/);
     expect(calls).toHaveLength(0);
   });
 
   test("names the missing License Manager resource on 401/403", async () => {
     vtex(() => new Response("forbidden", { status: 403 }));
-    await expect(
-      uploadToFileManager(creds, PNG, "a.png", ORIGIN),
-    ).rejects.toThrow(/refused this identity \(403\).*Upload Image/);
+    await expect(uploadToFileManager(creds, PNG, "a.png")).rejects.toThrow(
+      /refused this identity \(403\).*Upload Image/,
+    );
   });
 
   test("throws with the status on other failures", async () => {
     vtex(() => new Response("boom", { status: 500 }));
-    await expect(
-      uploadToFileManager(creds, PNG, "a.png", ORIGIN),
-    ).rejects.toThrow(/500 - boom/);
+    await expect(uploadToFileManager(creds, PNG, "a.png")).rejects.toThrow(
+      /500 - boom/,
+    );
+  });
+});
+
+describe("Multimedia registration", () => {
+  const stored = `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/images/${NAME}.png`;
+
+  test("registers the file under the name the editor gave it", async () => {
+    const calls = vtex(() => Response.json(stored, { status: 201 }));
+    await uploadToFileManager(
+      creds,
+      PNG,
+      "0b3c7a8e-1f2d-4c5b-9a6e-7d8f9e0a1b2c-Banner Verano.png",
+    );
+    const gallery = calls[2]!;
+    expect(gallery.url).toStartWith(
+      "https://lojafarm.myvtex.com/_v/private/graphql/v1?workspace=master",
+    );
+    expect(
+      (gallery.init?.headers as Record<string, string>).VtexIdclientAutCookie,
+    ).toBe("session-token");
+    const { input } = JSON.parse(String(gallery.init?.body)).variables;
+    expect(input.contentInput).toEqual({
+      contentName: "Banner Verano.png",
+      contentTypeId: "image",
+      builderId: "cms",
+    });
+    expect(
+      input.variantInput[0].variantConfigurationDataSet[0].configurations[0]
+        .data,
+    ).toMatchObject({
+      url: stored,
+      mimetype: "image/png",
+      size: PNG.byteLength,
+    });
+  });
+
+  test("keeps the upload when the gallery refuses or fails", async () => {
+    vtex(
+      () => Response.json(stored, { status: 201 }),
+      () =>
+        Response.json({
+          errors: [
+            { message: "no", extensions: { code: "LACK_OF_PERMISSION" } },
+          ],
+        }),
+    );
+    expect(await uploadToFileManager(creds, PNG, "a.png")).toEqual({
+      fileUrl: stored,
+      mimetype: "image/png",
+      registration: "missing_permission",
+    });
+    vtex(
+      () => Response.json(stored, { status: 201 }),
+      () => new Response("down", { status: 502 }),
+    );
+    expect((await uploadToFileManager(creds, PNG, "a.png")).registration).toBe(
+      "failed",
+    );
   });
 });
 
