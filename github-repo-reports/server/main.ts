@@ -11,6 +11,7 @@
 
 import { withRuntime } from "@decocms/runtime";
 import { serve } from "@decocms/mcps-shared/serve";
+import { oauthBrokerHardening } from "@decocms/mcps-shared/oauth-broker";
 
 import { exchangeCodeForToken } from "./lib/github-client.ts";
 import { tools } from "./tools/index.ts";
@@ -32,6 +33,7 @@ const GITHUB_APP_NAME = process.env.GITHUB_APP_NAME || "decocms-bot";
 
 const runtime = withRuntime<Env, typeof StateSchema>({
   oauth: {
+    ...oauthBrokerHardening(),
     mode: "PKCE",
     authorizationServer: "https://github.com",
 

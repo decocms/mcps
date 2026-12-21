@@ -13,8 +13,8 @@
     "build": "bun run build:server"
   },
   "dependencies": {
-    "@decocms/runtime": "^1.6.2",
-    "zod": "^4.0.0"
+    "@decocms/runtime": "^3.1.0",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@decocms/mcps-shared": "1.0.0",
