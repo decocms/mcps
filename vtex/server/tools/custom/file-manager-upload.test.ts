@@ -229,9 +229,9 @@ describe("Multimedia registration", () => {
     expect(gallery.url).toStartWith(
       "https://lojafarm.myvtex.com/_v/private/graphql/v1?workspace=master",
     );
-    expect(
-      (gallery.init?.headers as Record<string, string>).VtexIdclientAutCookie,
-    ).toBe("session-token");
+    const galleryHeaders = gallery.init?.headers as Record<string, string>;
+    expect(galleryHeaders.Cookie).toBe("VtexIdclientAutCookie=session-token");
+    expect(galleryHeaders.VtexIdclientAutCookie).toBe("session-token");
     const { input } = JSON.parse(String(gallery.init?.body)).variables;
     expect(input.contentInput).toEqual({
       contentName: "Banner Verano.png",
