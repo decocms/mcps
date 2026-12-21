@@ -99,12 +99,7 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
     return fail(413, "The body is longer than its Content-Length.");
   }
   try {
-    const result = await uploadToFileManager(
-      creds,
-      bytes,
-      filename,
-      () => new URL(req.url).origin,
-    );
+    const result = await uploadToFileManager(creds, bytes, filename);
     return json(200, result);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

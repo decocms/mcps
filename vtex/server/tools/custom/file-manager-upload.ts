@@ -7,14 +7,16 @@
  * App Key/Token (`lib/vtexid-session.ts`): the router takes it from outside IO
  * and file-manager checks it against License Manager. So no VTEX IO app is
  * needed, and unlike `vtex.file-manager-graphql` `uploadFile` (images and
- * documents only, 4 MB) this takes MP4 video. vtexassets serves a stored MP4
- * as application/octet-stream, which iOS Safari will not play, so a video
- * comes back as this server's /media route (media-route.ts).
+ * documents only, 4 MB) this takes MP4 video. Every file is also registered
+ * in the admin's Storefront > Multimedia gallery (lib/multimedia.ts), so the
+ * store's team sees it there. vtexassets serves a stored MP4 as
+ * application/octet-stream; the storefront plays it through its own route
+ * (newbalance-argentina `src/app/media/[file]/route.ts`), not this Worker.
  */
 import { createTool } from "@decocms/runtime/tools";
 import { z } from "zod";
+import { registerMedia } from "../../lib/multimedia.ts";
 import { getVtexIdSessionToken } from "../../lib/vtexid-session.ts";
-import { mediaOrigin, videoRouteUrl } from "../../media-route.ts";
 import type { Env, VTEXCredentials } from "../../types/env.ts";
 
 const TOOL_ID = "VTEX_FILE_MANAGER_UPLOAD";
@@ -189,14 +191,14 @@ async function loadSource(input: {
 }
 
 /**
- * Stores a file in the File Manager and returns its URL: vtexassets for an
- * image or document, the worker's `/media/...mp4` route for a video.
+ * Stores a file in the File Manager, registers it in the admin's Multimedia
+ * gallery (best effort: the file is stored either way), and returns its
+ * vtexassets URL.
  */
 export async function uploadToFileManager(
   creds: VTEXCredentials,
   bytes: Uint8Array,
   filename: string,
-  origin: () => string = mediaOrigin,
 ) {
   // Refuse what we would not store before minting a token or sending bytes.
   const file = checkUpload(filename, bytes);
@@ -232,14 +234,14 @@ export async function uploadToFileManager(
       `VTEX File Manager upload failed: ${response.status} - ${text.slice(0, 300)}`,
     );
   }
-  const storedUrl = parseSaveResponse(text, creds.accountName);
-  return file.video
-    ? {
-        fileUrl: videoRouteUrl(origin(), storedUrl),
-        mimetype: file.contentType,
-        storedUrl,
-      }
-    : { fileUrl: storedUrl, mimetype: file.contentType };
+  const fileUrl = parseSaveResponse(text, creds.accountName);
+  const multimedia = await registerMedia(creds, token, {
+    url: fileUrl,
+    name: filename,
+    mimetype: file.contentType,
+    size: bytes.byteLength,
+  });
+  return { fileUrl, mimetype: file.contentType, ...multimedia };
 }
 
 export const inputSchema = z
@@ -275,15 +277,15 @@ export const fileManagerUpload = (_env: Env) =>
   createTool({
     id: TOOL_ID,
     description:
-      "Upload an image (png, jpg, gif, webp) or document (pdf, doc(x), xls(x), txt) up to 4 MB, or an MP4 video up to 30 MB (by sourceUrl; base64 stops at 15 MB), to the store's VTEX File Manager and return its public URL: vtexassets for an image or document; for an MP4, this server's /media route, which serves it as video/mp4 with Range support so every browser plays it. Works with the connection's App Key/Token (exchanged for a VtexId session token), so no VTEX IO app is needed. The App Key's role needs the License Manager resource \"Upload Image\".",
+      "Upload an image (png, jpg, gif, webp) or document (pdf, doc(x), xls(x), txt) up to 4 MB, or an MP4 video up to 30 MB (by sourceUrl; base64 stops at 15 MB), to the store's VTEX File Manager, register it in the admin's Storefront > Multimedia gallery, and return its vtexassets URL (an MP4 is served as application/octet-stream there: storefronts play it through their own /media route). Works with the connection's App Key/Token (exchanged for a VtexId session token), so no VTEX IO app is needed. The App Key's role needs the License Manager resource \"Upload Image\".",
     inputSchema,
     outputSchema: z.object({
       fileUrl: z.string(),
       mimetype: z.string(),
-      storedUrl: z
-        .string()
-        .optional()
-        .describe("For an MP4: the vtexassets URL of the stored bytes."),
+      registration: z
+        .enum(["registered", "missing_permission", "failed"])
+        .describe("Whether the file shows in the admin's Multimedia gallery."),
+      mediaId: z.string().optional().describe("Its Multimedia content id."),
     }),
     execute: async ({ context, runtimeContext }) => {
       // Per-request env, see lib/tool-adapter.ts.

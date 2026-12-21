@@ -35,6 +35,11 @@ function vtex(login = () => Response.json({ token: "session-token" })) {
   globalThis.fetch = mock(async (url: string | URL) => {
     calls.push(String(url));
     if (String(url).includes("/api/vtexid/apptoken/login")) return login();
+    if (String(url).includes("/_v/private/graphql/v1")) {
+      return Response.json({
+        data: { createContent: { content: { id: "c1" } } },
+      });
+    }
     return new Response(
       `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/videos/${NAME}.mp4`,
       { status: 201 },
@@ -44,14 +49,15 @@ function vtex(login = () => Response.json({ token: "session-token" })) {
 }
 
 describe("handleUpload", () => {
-  test("stores the raw body and returns the video route", async () => {
+  test("stores the raw body and returns its vtexassets URL", async () => {
     const calls = vtex();
     const res = await handleUpload(post(MP4), envWith(STATE));
     expect(res.status).toBe(200);
     expect((await res.json()) as unknown).toEqual({
-      fileUrl: `https://vtex.example.workers.dev/media/lojafarm/${NAME}.mp4`,
+      fileUrl: `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/videos/${NAME}.mp4`,
       mimetype: "video/mp4",
-      storedUrl: `https://lojafarm.vtexassets.com/assets/vtex.file-manager-graphql/videos/${NAME}.mp4`,
+      registration: "registered",
+      mediaId: "c1",
     });
     expect(calls[1]).toContain("/save/videos/");
   });
