@@ -10,6 +10,7 @@
  * names does not show there, which is why every upload registers one.
  */
 import type { VTEXCredentials } from "../types/env.ts";
+import { vtexIdCookieHeader } from "./vtexid-session.ts";
 
 const PROVIDER = '@context(provider: "vtex.admin-cms-graphql-rc@1.x")';
 const TIMEOUT_MS = 10_000;
@@ -50,6 +51,10 @@ async function call<T>(
     method: "POST",
     headers: {
       "content-type": "application/json",
+      // VTEX IO's GraphQL reads the admin token from the cookie only; with the
+      // header alone admin-cms-graphql answers 200 "No admin or user token
+      // was provided".
+      Cookie: vtexIdCookieHeader(token),
       VtexIdclientAutCookie: token,
       Authorization: token,
     },
