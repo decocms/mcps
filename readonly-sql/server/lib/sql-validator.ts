@@ -48,9 +48,139 @@ const DANGEROUS_PATTERNS = [
   /\bXP_CMDSHELL\b/i,
 ];
 
+/**
+ * The only statement types a read-only query may start with. Anything else
+ * (END, SET, DO, COPY, ...) can end the read-only transaction or switch it to
+ * read-write, so it is rejected even though it contains no write keyword.
+ */
+const ALLOWED_FIRST_KEYWORDS = new Set([
+  "SELECT",
+  "WITH",
+  "VALUES",
+  "TABLE",
+  "SHOW",
+  "EXPLAIN",
+  "DESCRIBE",
+  "DESC",
+]);
+
 export interface ValidationResult {
   isValid: boolean;
   errors: string[];
+}
+
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+const DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/;
+
+/**
+ * Replaces comments, string literals, quoted identifiers and dollar-quoted
+ * strings with spaces in a single left-to-right pass, following PostgreSQL's
+ * lexical rules (nested block comments, E'' backslash escapes, `$` inside
+ * identifiers). Doing this in one pass matters: stripping comments before
+ * literals (or the reverse) lets `'--'` or `E'\''` hide the rest of the query
+ * from the checks while the server still executes it.
+ *
+ * Returns null when a comment or literal is left unterminated.
+ */
+function sanitizeQuery(query: string): string | null {
+  let result = "";
+  let i = 0;
+  const n = query.length;
+
+  while (i < n) {
+    const char = query[i];
+    const next = query[i + 1];
+
+    if (char === "-" && next === "-") {
+      while (i < n && query[i] !== "\n") i++;
+      result += " ";
+      continue;
+    }
+
+    if (char === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < n && depth > 0) {
+        if (query[i] === "/" && query[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (query[i] === "*" && query[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      if (depth > 0) return null;
+      result += " ";
+      continue;
+    }
+
+    if (char === "'") {
+      const prev = query[i - 1];
+      const beforePrev = query[i - 2];
+      const escapeString =
+        (prev === "E" || prev === "e") &&
+        (beforePrev === undefined || !IDENT_CHAR.test(beforePrev));
+      i++;
+      let closed = false;
+      while (i < n) {
+        if (escapeString && query[i] === "\\") {
+          i += 2;
+        } else if (query[i] === "'") {
+          if (query[i + 1] === "'") {
+            i += 2;
+          } else {
+            i++;
+            closed = true;
+            break;
+          }
+        } else {
+          i++;
+        }
+      }
+      if (!closed) return null;
+      result += " ";
+      continue;
+    }
+
+    if (char === '"') {
+      i++;
+      let closed = false;
+      while (i < n) {
+        if (query[i] === '"') {
+          if (query[i + 1] === '"') {
+            i += 2;
+          } else {
+            i++;
+            closed = true;
+            break;
+          }
+        } else {
+          i++;
+        }
+      }
+      if (!closed) return null;
+      result += " ";
+      continue;
+    }
+
+    if (char === "$" && (i === 0 || !IDENT_CHAR.test(query[i - 1]))) {
+      const tag = DOLLAR_TAG.exec(query.substring(i))?.[0];
+      if (tag) {
+        const closeIndex = query.indexOf(tag, i + tag.length);
+        if (closeIndex === -1) return null;
+        i = closeIndex + tag.length;
+        result += " ";
+        continue;
+      }
+    }
+
+    result += char;
+    i++;
+  }
+
+  return result;
 }
 
 /**
@@ -80,26 +210,37 @@ export function validateReadOnlyQuery(query: string): ValidationResult {
     return { isValid: false, errors };
   }
 
-  // Remove comments to avoid false positives
-  const withoutComments = removeComments(normalizedQuery);
+  // Strip comments and literals so keywords inside them are ignored.
+  const sanitized = sanitizeQuery(normalizedQuery);
+  if (sanitized === null) {
+    errors.push("Query contains an unterminated comment or string literal.");
+    return { isValid: false, errors };
+  }
 
-  // Sanitize string literals to avoid false positives from keywords in strings
-  const sanitized = sanitizeLiterals(withoutComments);
-
-  // Check for write keywords at the start of statements
   const statements = sanitized.split(";").filter((s) => s.trim());
+
+  if (statements.length === 0) {
+    errors.push("Query cannot be empty");
+    return { isValid: false, errors };
+  }
 
   for (const statement of statements) {
     const trimmedStatement = statement.trim();
-    if (!trimmedStatement) continue;
 
     // Get the first word of the statement (the command)
-    const firstWord = trimmedStatement.split(/\s+/)[0].toUpperCase();
+    const firstWord = trimmedStatement
+      .replace(/^[\s(]+/, "")
+      .split(/[\s(]+/)[0]
+      .toUpperCase();
 
     // Check if the first word is a write operation
     if (WRITE_KEYWORDS.includes(firstWord)) {
       errors.push(
         `Query contains prohibited operation: ${firstWord}. Only SELECT and other read-only operations are allowed.`,
+      );
+    } else if (!ALLOWED_FIRST_KEYWORDS.has(firstWord)) {
+      errors.push(
+        `Query contains unsupported statement type: ${firstWord || "(empty)"}. Only ${[...ALLOWED_FIRST_KEYWORDS].join(", ")} statements are allowed.`,
       );
     }
 
@@ -130,116 +271,4 @@ export function validateReadOnlyQuery(query: string): ValidationResult {
     isValid: errors.length === 0,
     errors,
   };
-}
-
-/**
- * Removes SQL comments from a query string.
- * Handles both single-line (--) and multi-line (/* *\/) comments.
- *
- * @param query - The SQL query to process
- * @returns Query with comments removed
- */
-function removeComments(query: string): string {
-  // Remove multi-line comments /* */
-  let result = query.replace(/\/\*[\s\S]*?\*\//g, " ");
-
-  // Remove single-line comments --
-  result = result.replace(/--[^\n]*/g, " ");
-
-  return result;
-}
-
-/**
- * Sanitizes a SQL query by removing/replacing string literals and dollar-quoted literals
- * with spaces to preserve positioning. This prevents false positives when write keywords
- * appear inside string literals.
- *
- * Handles:
- * - Single-quoted strings: 'text' with escaped quotes like 'it''s' or 'it\'s'
- * - Double-quoted identifiers: "identifier" with escaped quotes
- * - PostgreSQL dollar-quoted strings: $$text$$, $tag$text$tag$
- *
- * @param query - The SQL query to sanitize
- * @returns Query with literal contents replaced by spaces
- */
-function sanitizeLiterals(query: string): string {
-  let result = "";
-  let i = 0;
-
-  while (i < query.length) {
-    const char = query[i];
-    const remaining = query.substring(i);
-
-    // Handle dollar-quoted strings (PostgreSQL): $$content$$ or $tag$content$tag$
-    if (char === "$") {
-      const dollarMatch = remaining.match(/^(\$[a-zA-Z_]*\$)/);
-      if (dollarMatch) {
-        const tag = dollarMatch[1];
-        const tagLength = tag.length;
-        // Find the closing tag
-        const closeIndex = remaining.indexOf(tag, tagLength);
-        if (closeIndex !== -1) {
-          // Replace the entire dollar-quoted literal with spaces
-          const literalLength = closeIndex + tagLength;
-          result += " ".repeat(literalLength);
-          i += literalLength;
-          continue;
-        }
-      }
-    }
-
-    // Handle single-quoted strings: 'text'
-    if (char === "'") {
-      result += " "; // Replace opening quote with space
-      i++;
-      while (i < query.length) {
-        if (query[i] === "'") {
-          // Check for escaped quote: ''
-          if (i + 1 < query.length && query[i + 1] === "'") {
-            result += "  "; // Two spaces for ''
-            i += 2;
-          } else {
-            // Closing quote
-            result += " "; // Replace closing quote with space
-            i++;
-            break;
-          }
-        } else {
-          result += " "; // Replace content with space
-          i++;
-        }
-      }
-      continue;
-    }
-
-    // Handle double-quoted identifiers: "identifier"
-    if (char === '"') {
-      result += " "; // Replace opening quote with space
-      i++;
-      while (i < query.length) {
-        if (query[i] === '"') {
-          // Check for escaped quote: ""
-          if (i + 1 < query.length && query[i + 1] === '"') {
-            result += "  "; // Two spaces for ""
-            i += 2;
-          } else {
-            // Closing quote
-            result += " "; // Replace closing quote with space
-            i++;
-            break;
-          }
-        } else {
-          result += " "; // Replace content with space
-          i++;
-        }
-      }
-      continue;
-    }
-
-    // Regular character - keep as is
-    result += char;
-    i++;
-  }
-
-  return result;
 }

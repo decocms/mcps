@@ -318,4 +318,70 @@ describe("SQL Validator", () => {
       expect(result.isValid).toBe(true);
     });
   });
+  describe("Read-only transaction escapes", () => {
+    const rejected = [
+      ["END followed by a DO block", "END; DO $$ BEGIN PERFORM 1; END $$"],
+      ["SET TRANSACTION READ WRITE", "SET TRANSACTION READ WRITE; SELECT 1"],
+      ["SELECT then END", "SELECT 1; END"],
+      ["ABORT", "SELECT 1; ABORT"],
+      ["BEGIN", "SELECT 1; BEGIN"],
+      [
+        "SET SESSION CHARACTERISTICS",
+        "SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE",
+      ],
+      ["DO block", "DO $$ BEGIN PERFORM 1; END $$"],
+      ["COPY", "COPY (SELECT 1) TO PROGRAM 'id'"],
+      ["VACUUM", "VACUUM users"],
+      [
+        "comment marker inside a string hides the rest of the line",
+        "SELECT 'x--'; END; DO $$ BEGIN PERFORM 1; END $$",
+      ],
+      ["block comment opener inside a string", "SELECT '/*'; END; SELECT '*/'"],
+      [
+        "backslash-escaped quote in an E string",
+        "SELECT E'\\''; END; SELECT E'a'",
+      ],
+      ["dollar sign inside an identifier", "SELECT x$a$; END; SELECT $a$"],
+      ["unterminated string", "SELECT 'abc"],
+      ["unterminated block comment", "SELECT 1 /* abc"],
+      ["unterminated dollar quote", "SELECT $$abc"],
+    ] as const;
+
+    for (const [name, query] of rejected) {
+      test(`should reject ${name}`, () => {
+        expect(validateReadOnlyQuery(query).isValid).toBe(false);
+      });
+    }
+
+    test("should treat nested block comments like PostgreSQL does", () => {
+      expect(validateReadOnlyQuery("SELECT 1 /* /* */ ; END; */").isValid).toBe(
+        true,
+      );
+    });
+
+    test("should still allow CASE ... END expressions", () => {
+      const result = validateReadOnlyQuery(
+        "SELECT CASE WHEN a > 1 THEN 'x' ELSE 'y' END FROM t",
+      );
+      expect(result.isValid).toBe(true);
+    });
+
+    test("should still allow comment markers and escapes inside strings", () => {
+      expect(
+        validateReadOnlyQuery("SELECT '--', '/*', E'\\'it', 'a''b' FROM t")
+          .isValid,
+      ).toBe(true);
+    });
+
+    test("should still allow a parenthesised first select", () => {
+      expect(validateReadOnlyQuery("(SELECT 1) UNION (SELECT 2)").isValid).toBe(
+        true,
+      );
+    });
+
+    test("should still allow VALUES and TABLE statements", () => {
+      expect(validateReadOnlyQuery("VALUES (1), (2)").isValid).toBe(true);
+      expect(validateReadOnlyQuery("TABLE users").isValid).toBe(true);
+    });
+  });
 });
