@@ -4,7 +4,7 @@
   "friendlyName": "Figma File",
   "connection": {
     "type": "HTTP",
-    "url": "https://sites-figma-file.deco.site/api/mcp"
+    "url": "https://figma-file.deco.site/api/mcp"
   },
   "description": "Lê arquivos do Figma exportados como .fig (web ou desktop): páginas, camadas, textos, estilos e componentes, sem API nem rate limit.",
   "icon": "https://static.figma.com/app/icon/1/icon-192.png",

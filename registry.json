@@ -1681,7 +1681,7 @@
       "remotes": [
         {
           "type": "HTTP",
-          "url": "https://sites-figma-file.deco.site/api/mcp",
+          "url": "https://figma-file.deco.site/api/mcp",
           "name": "figma-file",
           "title": "Figma File",
           "description": "Lê arquivos do Figma exportados como .fig (web ou desktop): páginas, camadas, textos, estilos e componentes, sem API nem rate limit."
