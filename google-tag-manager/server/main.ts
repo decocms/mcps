@@ -20,8 +20,13 @@ const runtime = withRuntime<Env>({
     // edit.containers covers every endpoint the tools call, including
     // account/container reads (per the GTM v2 discovery doc). Container
     // deletion would require tagmanager.delete.containers and is not
-    // exposed.
-    scopes: [GOOGLE_SCOPES.TAGMANAGER_EDIT],
+    // exposed. create_workspace_version needs edit.containerversions and
+    // publish_version needs tagmanager.publish.
+    scopes: [
+      GOOGLE_SCOPES.TAGMANAGER_EDIT,
+      GOOGLE_SCOPES.TAGMANAGER_EDIT_VERSIONS,
+      GOOGLE_SCOPES.TAGMANAGER_PUBLISH,
+    ],
   }),
 });
 

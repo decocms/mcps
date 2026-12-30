@@ -18,6 +18,12 @@ MCP Server for Google Tag Manager integration. Manage accounts, containers, work
 - **list_workspaces** - List workspaces in a container
 - **get_workspace** - Get details of a specific workspace
 - **create_workspace** - Create a new workspace
+- **get_workspace_status** - Pending changes and merge conflicts of a workspace
+
+### Versions & Publishing
+- **create_workspace_version** - Create a container version from a workspace (not live yet)
+- **get_live_version** - Currently published version (keep its ID for rollback)
+- **publish_version** - Publish a version (makes it live; publishing an older version is the rollback)
 
 ### Tag Management
 - **list_tags** - List tags in a workspace

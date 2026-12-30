@@ -353,3 +353,49 @@ export interface UpdateVariableInput {
   disablingTriggerId?: string[];
   enablingTriggerId?: string[];
 }
+
+/**
+ * A change pending in a workspace (workspaces.getStatus)
+ */
+export interface WorkspaceEntityChange {
+  changeStatus?: string;
+  tag?: { tagId?: string; name?: string };
+  trigger?: { triggerId?: string; name?: string };
+  variable?: { variableId?: string; name?: string };
+  folder?: { folderId?: string; name?: string };
+  [key: string]: unknown;
+}
+
+export interface WorkspaceStatusResponse {
+  workspaceChange?: WorkspaceEntityChange[];
+  mergeConflict?: Array<Record<string, unknown>>;
+}
+
+/**
+ * Container version (subset of fields)
+ */
+export interface ContainerVersion {
+  path?: string;
+  accountId?: string;
+  containerId?: string;
+  containerVersionId?: string;
+  name?: string;
+  description?: string;
+  fingerprint?: string;
+  tagManagerUrl?: string;
+  tag?: unknown[];
+  trigger?: unknown[];
+  variable?: unknown[];
+}
+
+export interface CreateContainerVersionResponse {
+  containerVersion?: ContainerVersion;
+  compilerError?: boolean;
+  syncStatus?: { mergeConflict?: boolean; syncError?: boolean };
+  newWorkspacePath?: string;
+}
+
+export interface PublishContainerVersionResponse {
+  containerVersion?: ContainerVersion;
+  compilerError?: boolean;
+}

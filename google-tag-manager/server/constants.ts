@@ -23,6 +23,28 @@ export const ENDPOINTS = {
     `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/workspaces`,
   WORKSPACE: (accountId: string, containerId: string, workspaceId: string) =>
     `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/workspaces/${workspaceId}`,
+  WORKSPACE_STATUS: (
+    accountId: string,
+    containerId: string,
+    workspaceId: string,
+  ) =>
+    `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/workspaces/${workspaceId}/status`,
+  WORKSPACE_CREATE_VERSION: (
+    accountId: string,
+    containerId: string,
+    workspaceId: string,
+  ) =>
+    `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/workspaces/${workspaceId}:create_version`,
+
+  // Container version endpoints
+  VERSION_PUBLISH: (
+    accountId: string,
+    containerId: string,
+    containerVersionId: string,
+  ) =>
+    `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/versions/${containerVersionId}:publish`,
+  VERSION_LIVE: (accountId: string, containerId: string) =>
+    `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/versions:live`,
 
   // Tag endpoints
   TAGS: (accountId: string, containerId: string, workspaceId: string) =>
@@ -159,4 +181,9 @@ export const PARAMETER_TYPES = {
 // Google OAuth scopes
 export const GOOGLE_SCOPES = {
   TAGMANAGER_EDIT: "https://www.googleapis.com/auth/tagmanager.edit.containers",
+  // workspaces.create_version
+  TAGMANAGER_EDIT_VERSIONS:
+    "https://www.googleapis.com/auth/tagmanager.edit.containerversions",
+  // versions.publish
+  TAGMANAGER_PUBLISH: "https://www.googleapis.com/auth/tagmanager.publish",
 } as const;
