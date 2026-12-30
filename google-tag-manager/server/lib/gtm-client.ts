@@ -27,6 +27,7 @@ import type {
   UpdateVariableInput,
   WorkspaceStatusResponse,
   ContainerVersion,
+  ContainerVersionHeader,
   CreateContainerVersionResponse,
   PublishContainerVersionResponse,
 } from "./types.ts";
@@ -228,6 +229,18 @@ export class GTMClient {
   }
 
   // ==================== Container Version Methods ====================
+
+  /**
+   * Header of the latest container version (published or not)
+   */
+  async getLatestVersionHeader(
+    accountId: string,
+    containerId: string,
+  ): Promise<ContainerVersionHeader> {
+    return this.request<ContainerVersionHeader>(
+      ENDPOINTS.VERSION_HEADER_LATEST(accountId, containerId),
+    );
+  }
 
   /**
    * Get the live (published) container version

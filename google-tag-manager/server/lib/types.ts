@@ -359,11 +359,13 @@ export interface UpdateVariableInput {
  */
 export interface WorkspaceEntityChange {
   changeStatus?: string;
-  tag?: { tagId?: string; name?: string };
-  trigger?: { triggerId?: string; name?: string };
-  variable?: { variableId?: string; name?: string };
-  folder?: { folderId?: string; name?: string };
-  [key: string]: unknown;
+  [entityType: string]: unknown;
+}
+
+export interface ContainerVersionHeader {
+  containerVersionId?: string;
+  name?: string;
+  deleted?: boolean;
 }
 
 export interface WorkspaceStatusResponse {

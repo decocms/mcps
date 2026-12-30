@@ -43,6 +43,8 @@ export const ENDPOINTS = {
     containerVersionId: string,
   ) =>
     `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/versions/${containerVersionId}:publish`,
+  VERSION_HEADER_LATEST: (accountId: string, containerId: string) =>
+    `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/version_headers:latest`,
   VERSION_LIVE: (accountId: string, containerId: string) =>
     `${GTM_API_BASE}/accounts/${accountId}/containers/${containerId}/versions:live`,
 

@@ -42,11 +42,26 @@ const summarize = (v: ContainerVersion | undefined) => ({
 // Get Workspace Status Tool
 // ============================================================================
 
+// Every entity type a GTM workspace change can carry, with the field that holds
+// its id (Entity resource, GTM API v2).
+const ENTITY_ID_FIELDS: Record<string, string> = {
+  tag: "tagId",
+  trigger: "triggerId",
+  variable: "variableId",
+  folder: "folderId",
+  client: "clientId",
+  transformation: "transformationId",
+  zone: "zoneId",
+  customTemplate: "templateId",
+  builtInVariable: "type",
+  gtagConfig: "gtagConfigId",
+};
+
 export const createGetWorkspaceStatusTool = (env: Env) =>
   createPrivateTool({
     id: "get_workspace_status",
     description:
-      "List the pending changes (added/updated/deleted tags, triggers, variables, folders) and merge conflicts of a GTM workspace. Use it to review exactly what a version created from this workspace would publish.",
+      "[read-only] Review a GTM workspace before submitting it. Returns its pending changes (every entity type: tags, triggers, variables, folders, clients, transformations, zones, custom templates, built-in variables, gtag configs; custom template changes mean template CODE changed, show them to the human), merge conflicts, and the latest vs live container version ids. The change list is relative to the version the workspace was based on, NOT to what is live: when hasUnpublishedVersions is true, publishing a version made from this workspace ALSO ships every change between the live version and the latest version (including changes undone by a rollback to an older version). Say so to the human before asking for approval.",
     inputSchema: z.object({
       ...idsSchema,
       workspaceId: z.string().describe("Workspace ID (e.g., '5')"),
@@ -67,31 +82,58 @@ export const createGetWorkspaceStatusTool = (env: Env) =>
         .describe(
           "Number of merge conflicts with the latest container version",
         ),
+      latestVersionId: z
+        .string()
+        .optional()
+        .describe("Latest container version id (published or not)"),
+      liveVersionId: z
+        .string()
+        .optional()
+        .describe("Currently published container version id"),
+      hasUnpublishedVersions: z
+        .boolean()
+        .describe(
+          "True when latestVersionId != liveVersionId: a publish from this workspace also ships those versions' changes",
+        ),
     }),
     execute: async ({ context }) => {
       const client = new GTMClient({ accessToken: getAccessToken(env) });
-      const status = await client.getWorkspaceStatus(
-        context.accountId,
-        context.containerId,
-        context.workspaceId,
-      );
+      const [status, latest, live] = await Promise.all([
+        client.getWorkspaceStatus(
+          context.accountId,
+          context.containerId,
+          context.workspaceId,
+        ),
+        client.getLatestVersionHeader(context.accountId, context.containerId),
+        client.getLiveVersion(context.accountId, context.containerId),
+      ]);
       const changes = (status.workspaceChange || []).map((c) => {
-        const type = (["tag", "trigger", "variable", "folder"] as const).find(
-          (k) => c[k],
+        const type = Object.keys(c).find(
+          (k) => k !== "changeStatus" && c[k] && typeof c[k] === "object",
         );
-        const entity = (type ? c[type] : undefined) as
-          | Record<string, string | undefined>
+        const raw = type ? c[type] : undefined;
+        const entity = (Array.isArray(raw) ? raw[0] : raw) as
+          | Record<string, unknown>
           | undefined;
+        const idField = type ? (ENTITY_ID_FIELDS[type] ?? `${type}Id`) : "";
+        const id = entity?.[idField];
+        const name = entity?.name;
         return {
           changeStatus: c.changeStatus,
-          type: type ?? "other",
-          id: entity?.[`${type}Id`],
-          name: entity?.name,
+          type: type ?? "unknown",
+          id: id == null ? undefined : String(id),
+          name: name == null ? undefined : String(name),
         };
       });
+      const latestVersionId = latest.containerVersionId;
+      const liveVersionId = live.containerVersionId;
       return {
         changes,
         mergeConflictCount: status.mergeConflict?.length ?? 0,
+        latestVersionId,
+        liveVersionId,
+        hasUnpublishedVersions:
+          !!latestVersionId && latestVersionId !== liveVersionId,
       };
     },
   });
@@ -104,7 +146,7 @@ export const createCreateWorkspaceVersionTool = (env: Env) =>
   createPrivateTool({
     id: "create_workspace_version",
     description:
-      "Create a container version from a workspace (GTM 'Submit' without publishing). Google then replaces the workspace with a new one (see newWorkspaceId). The version is NOT live until publish_version is called. Fails with compilerError or mergeConflict when the workspace is not publishable: fix it first.",
+      "[writes, not live] Create a container version from a workspace (GTM 'Submit' without publishing). Call get_workspace_status first. Google then replaces the workspace with a new one (see newWorkspaceId). The version is NOT live until publish_version is called. Fails with compilerError or mergeConflict when the workspace is not publishable: fix it first.",
     inputSchema: z.object({
       ...idsSchema,
       workspaceId: z.string().describe("Workspace ID (e.g., '5')"),
@@ -154,7 +196,7 @@ export const createGetLiveVersionTool = (env: Env) =>
   createPrivateTool({
     id: "get_live_version",
     description:
-      "Get the currently published (live) container version. Note its containerVersionId before publishing: publishing it again is the rollback.",
+      "[read-only] Get the currently published (live) container version. Note its containerVersionId before publishing: publishing it again is the rollback. After a rollback the newer version is still the latest one, so the next workspace submit carries its changes again unless they are removed from the workspace.",
     inputSchema: z.object(idsSchema),
     outputSchema: z.object({ version: VersionSummarySchema }),
     execute: async ({ context }) => {
@@ -175,7 +217,7 @@ export const createPublishVersionTool = (env: Env) =>
   createPrivateTool({
     id: "publish_version",
     description:
-      "Publish a container version: it goes live on every site using the container. Only call it when a human approved this publish. To roll back, publish the previous live version ID (from get_live_version before publishing).",
+      "[DESTRUCTIVE: changes production] Publish a container version: it goes live on every site using the container. Only call it when a human approved this exact containerVersionId. To roll back, publish the previous live version ID (from get_live_version before publishing). The fingerprint only guards against the version itself being edited, not against someone else publishing meanwhile: re-check get_live_version right before publishing.",
     inputSchema: z.object({
       ...idsSchema,
       containerVersionId: z
