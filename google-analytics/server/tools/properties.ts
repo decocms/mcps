@@ -90,9 +90,14 @@ export const createCustomDimensionTool = (env: Env) =>
         ),
       displayName: z
         .string()
-        .min(1)
         .max(82)
-        .describe("Name shown in the GA4 UI and reports."),
+        .regex(
+          /^[A-Za-z][A-Za-z0-9_ ]*$/,
+          "Must start with a letter and contain only letters, digits, spaces and underscores.",
+        )
+        .describe(
+          "Name shown in the GA4 UI and reports (letters, digits, spaces and underscores; e.g. 'Teste AB Minicart').",
+        ),
       scope: z
         .enum(["EVENT", "USER", "ITEM"])
         .describe(
