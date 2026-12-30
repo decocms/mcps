@@ -14,7 +14,7 @@ const runtime = withRuntime<Env, typeof StateSchema>({
   },
   tools: (env: Env) => tools.map((createTool) => createTool(env)),
   oauth: createGoogleOAuth({
-    scopes: [GOOGLE_SCOPES.ANALYTICS_READONLY],
+    scopes: [GOOGLE_SCOPES.ANALYTICS_READONLY, GOOGLE_SCOPES.ANALYTICS_EDIT],
   }),
 });
 

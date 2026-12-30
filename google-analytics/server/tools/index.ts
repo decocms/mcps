@@ -1,5 +1,6 @@
 import { getAccountSummariesTool } from "./accounts.ts";
 import {
+  createCustomDimensionTool,
   getCustomDimensionsAndMetricsTool,
   getPropertyDetailsTool,
 } from "./properties.ts";
@@ -15,6 +16,7 @@ export const tools = [
   getAccountSummariesTool,
   getPropertyDetailsTool,
   getCustomDimensionsAndMetricsTool,
+  createCustomDimensionTool,
   runReportTool,
   runFunnelReportTool,
   runRealtimeReportTool,
