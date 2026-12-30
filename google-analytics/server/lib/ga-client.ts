@@ -139,6 +139,34 @@ export class GaClient {
     return { customDimensions: items };
   }
 
+  async createCustomDimension(
+    parent: string,
+    dimension: {
+      parameterName: string;
+      displayName: string;
+      scope: "EVENT" | "USER" | "ITEM";
+      description?: string;
+      disallowAdsPersonalization?: boolean;
+    },
+  ): Promise<unknown> {
+    const prop = normalizeProperty(parent);
+    return this.request(`${GA4_ADMIN_API}/${prop}/customDimensions`, {
+      method: "POST",
+      body: JSON.stringify(dimension),
+    });
+  }
+
+  // `name` must come from listCustomDimensions (validated by the caller).
+  async archiveCustomDimension(name: string): Promise<unknown> {
+    if (!/^properties\/\d+\/customDimensions\/\d+$/.test(name)) {
+      throw new Error(`Invalid custom dimension name: "${name.slice(0, 80)}"`);
+    }
+    return this.request(`${GA4_ADMIN_API}/${name}:archive`, {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
   async listCustomMetrics(parent: string): Promise<unknown> {
     const prop = normalizeProperty(parent);
     const items = await this.listAllPages(

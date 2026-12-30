@@ -11,6 +11,9 @@ import {
 import { listGoogleAdsLinksTool } from "./ads.ts";
 import { listPropertyAnnotationsTool } from "./annotations.ts";
 
+// Read-only tools. Also re-exported to google-analytics-sa, whose service
+// account token only carries analytics.readonly — keep write tools out of
+// this array and register them in server/main.ts instead.
 export const tools = [
   getAccountSummariesTool,
   getPropertyDetailsTool,

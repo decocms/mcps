@@ -13,6 +13,8 @@ If the user does not provide a GA4 property ID:
 - \`get-account-summaries\` — Lists all GA4 accounts and properties the user can access.
 - \`get-property-details\` — Returns configuration details for a property.
 - \`get-custom-dimensions-and-metrics\` — Retrieves custom dimensions/metrics configured for a property. Call this before crafting reports that reference custom fields.
+- \`create-custom-dimension\` — Creates a custom dimension (EVENT, USER or ITEM scope). Idempotent by parameterName+scope. It changes the property configuration: only call it when the user asked for it. GA4 has a quota of custom dimensions per property, and they cannot be renamed to another parameter later (only archived).
+- \`archive-custom-dimension\` — Archives a custom dimension by parameterName+scope (GA4 has no delete). Frees a quota slot; the dimension leaves reports. Only when the user asked to archive that exact dimension (e.g. cleaning up a finished A/B test).
 - \`run-report\` — Runs a standard GA4 Data API report with date ranges, dimensions, metrics, filters, and ordering.
 - \`run-funnel-report\` — Analyzes how users progress through a sequence of steps (e.g. landing page → product → checkout → purchase). Each step is a FunnelStep with a name and filterExpression.
 - \`run-realtime-report\` — Returns live data from the last 30 minutes (no date ranges required).

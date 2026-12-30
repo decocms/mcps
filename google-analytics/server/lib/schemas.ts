@@ -109,6 +109,17 @@ export const CustomMetricsListSchema = z.object({
   customMetrics: z.array(CustomMetricSchema).optional(),
 });
 
+export const CreateCustomDimensionResponseSchema = z.object({
+  /** false when a dimension with the same parameterName and scope already existed. */
+  created: z.boolean(),
+  dimension: CustomDimensionSchema,
+});
+
+export const ArchiveCustomDimensionResponseSchema = z.object({
+  archived: z.boolean(),
+  dimension: CustomDimensionSchema,
+});
+
 export const CustomDimensionsAndMetricsResponseSchema = z.object({
   /** Result of listCustomDimensions — `{ customDimensions: [...] }` */
   dimensions: CustomDimensionsListSchema,
