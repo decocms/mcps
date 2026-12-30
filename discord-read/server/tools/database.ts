@@ -9,8 +9,14 @@ import { createPrivateTool } from "@decocms/runtime/tools";
 import { z } from "zod";
 import type { Env } from "../types/env.ts";
 import { getSupabaseClient } from "../lib/supabase-client.ts";
+import { resolveAllowedGuildIds } from "../lib/guild-scope.ts";
 import { invalidateChannelContextCache } from "../discord/handlers/messageHandler.ts";
 import { invalidateAutoRespondCache } from "../discord/client.ts";
+
+async function allowedGuildsFor(params: any, env: Env): Promise<string[]> {
+  const requestEnv: Env | undefined = params?.runtimeContext?.env || env;
+  return resolveAllowedGuildIds(requestEnv?.MESH_REQUEST_CONTEXT?.connectionId);
+}
 
 /**
  * Query Discord messages (read-only, scoped to connection)
@@ -97,6 +103,24 @@ export const createQueryMessagesTool = (env: Env) =>
         };
       }
 
+      const allowedGuilds = await allowedGuildsFor(params, env);
+      if (guildId && !allowedGuilds.includes(guildId)) {
+        return {
+          success: false,
+          messages: [],
+          total: 0,
+          message: "Guild not accessible for this connection",
+        };
+      }
+      if (allowedGuilds.length === 0) {
+        return {
+          success: false,
+          messages: [],
+          total: 0,
+          message: "No guilds available for this connection",
+        };
+      }
+
       try {
         // Limit to max 100 for safety
         const limit = Math.min(rawLimit || 50, 100);
@@ -104,12 +128,10 @@ export const createQueryMessagesTool = (env: Env) =>
         // Build query
         let query = client
           .from("discord_message")
-          .select("*", { count: "exact" });
+          .select("*", { count: "exact" })
+          .in("guild_id", guildId ? [guildId] : allowedGuilds);
 
         // Apply filters
-        if (guildId) {
-          query = query.eq("guild_id", guildId);
-        }
         if (channelId) {
           query = query.eq("channel_id", channelId);
         }
@@ -183,7 +205,7 @@ export const createQueryGuildsTool = (env: Env) =>
         message: z.string().optional(),
       })
       .strict(),
-    execute: async () => {
+    execute: async (params: any) => {
       const client = getSupabaseClient();
       if (!client) {
         return {
@@ -194,10 +216,21 @@ export const createQueryGuildsTool = (env: Env) =>
         };
       }
 
+      const allowedGuilds = await allowedGuildsFor(params, env);
+      if (allowedGuilds.length === 0) {
+        return {
+          success: false,
+          guilds: [],
+          total: 0,
+          message: "No guilds available for this connection",
+        };
+      }
+
       try {
         const { data, error, count } = await client
           .from("guilds")
           .select("*", { count: "exact" })
+          .in("id", allowedGuilds)
           .order("name");
 
         if (error) {
@@ -268,15 +301,31 @@ export const createMessageStatsTool = (env: Env) =>
         };
       }
 
+      const emptyStats = { total: 0, active: 0, deleted: 0, edited: 0 };
+      const allowedGuilds = await allowedGuildsFor(params, env);
+      if (guildId && !allowedGuilds.includes(guildId)) {
+        return {
+          success: false,
+          stats: emptyStats,
+          message: "Guild not accessible for this connection",
+        };
+      }
+      if (allowedGuilds.length === 0) {
+        return {
+          success: false,
+          stats: emptyStats,
+          message: "No guilds available for this connection",
+        };
+      }
+      const scopeGuilds = guildId ? [guildId] : allowedGuilds;
+
       try {
         // Build base query
         let baseQuery = client
           .from("discord_message")
-          .select("*", { count: "exact", head: true });
+          .select("*", { count: "exact", head: true })
+          .in("guild_id", scopeGuilds);
 
-        if (guildId) {
-          baseQuery = baseQuery.eq("guild_id", guildId);
-        }
         if (channelId) {
           baseQuery = baseQuery.eq("channel_id", channelId);
         }
@@ -288,8 +337,8 @@ export const createMessageStatsTool = (env: Env) =>
         let activeQuery = client
           .from("discord_message")
           .select("*", { count: "exact", head: true })
+          .in("guild_id", scopeGuilds)
           .eq("deleted", false);
-        if (guildId) activeQuery = activeQuery.eq("guild_id", guildId);
         if (channelId) activeQuery = activeQuery.eq("channel_id", channelId);
         const { count: active } = await activeQuery;
 
@@ -297,8 +346,8 @@ export const createMessageStatsTool = (env: Env) =>
         let deletedQuery = client
           .from("discord_message")
           .select("*", { count: "exact", head: true })
+          .in("guild_id", scopeGuilds)
           .eq("deleted", true);
-        if (guildId) deletedQuery = deletedQuery.eq("guild_id", guildId);
         if (channelId) deletedQuery = deletedQuery.eq("channel_id", channelId);
         const { count: deleted } = await deletedQuery;
 
@@ -306,8 +355,8 @@ export const createMessageStatsTool = (env: Env) =>
         let editedQuery = client
           .from("discord_message")
           .select("*", { count: "exact", head: true })
+          .in("guild_id", scopeGuilds)
           .not("edited_at", "is", null);
-        if (guildId) editedQuery = editedQuery.eq("guild_id", guildId);
         if (channelId) editedQuery = editedQuery.eq("channel_id", channelId);
         const { count: edited } = await editedQuery;
 
@@ -382,6 +431,15 @@ export const createQueryChannelContextsTool = (env: Env) =>
           contexts: [],
           total: 0,
           message: "Database not configured",
+        };
+      }
+
+      if (!(await allowedGuildsFor(params, env)).includes(guildId)) {
+        return {
+          success: false,
+          contexts: [],
+          total: 0,
+          message: "Guild not accessible for this connection",
         };
       }
 
@@ -483,6 +541,13 @@ export const createSetChannelAutoRespondTool = (env: Env) =>
         return {
           success: false,
           message: "Database not configured",
+        };
+      }
+
+      if (!(await allowedGuildsFor(params, env)).includes(guildId)) {
+        return {
+          success: false,
+          message: "Guild not accessible for this connection",
         };
       }
 
