@@ -11,7 +11,7 @@
 
 ## Setup
 
-Install it in Studio and pick an **Object Storage** connection in the app's configuration: the imported files are kept there. It needs no token of its own.
+Install it in Studio, there is nothing to configure: the imported files are kept in the organization's Library, under `figma-file/`.
 
 An import is a snapshot: when the design changes in Figma, import it again.
 
