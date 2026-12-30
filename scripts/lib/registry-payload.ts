@@ -21,6 +21,10 @@ export interface AppJson {
     type?: string;
     url?: string;
     configSchema?: Record<string, unknown>;
+    /** What a new install starts with. Studio adds `SELF` (its own tools) for
+     * `SELF::` scopes only when this is set, so an app with nothing to
+     * configure needs `{}`. */
+    configuration_state?: Record<string, unknown>;
   };
   bindings?: Record<string, string>;
   requester?: {
@@ -55,6 +59,7 @@ export interface MeshMeta {
   readme?: string | null;
   has_remote?: boolean;
   has_oauth?: boolean;
+  configuration_state?: Record<string, unknown>;
   tools?: MeshTool[];
 }
 
@@ -128,6 +133,9 @@ export function buildRegistryData(
     meshMeta.readme = app.metadata.mesh_description;
   }
   if (tools?.length) meshMeta.tools = tools;
+  if (app.connection?.configuration_state) {
+    meshMeta.configuration_state = app.connection.configuration_state;
+  }
 
   const remotes: RegistryItemData["server"]["remotes"] = [];
   if (hasRemote && app.connection?.url) {

@@ -1644,6 +1644,53 @@
     }
   },
   {
+    "id": "deco/figma-file",
+    "title": "Figma File",
+    "description": "Lê arquivos do Figma exportados como .fig (web ou desktop): páginas, camadas, textos, estilos e componentes, sem API nem rate limit.",
+    "is_public": true,
+    "_meta": {
+      "mcp.mesh": {
+        "verified": false,
+        "friendly_name": "Figma File",
+        "short_description": "Importe um .fig do Figma e deixe o agente ler o arquivo inteiro",
+        "owner": "deco",
+        "has_remote": true,
+        "has_oauth": false,
+        "tags": [
+          "figma",
+          "design",
+          "fig",
+          "design-to-code",
+          "mcp-app"
+        ],
+        "categories": [
+          "Design"
+        ],
+        "readme": "Reads Figma files from a .fig export instead of the Figma API, so it works with any seat (including View-only) and has no rate limit. **Import** - figma_import opens a guided UI that shows how to export the file (File > Save local copy, on figma.com or the desktop app) and uploads the document plus its images shrunk in the browser (a few MB each). **Read** - figma_list_files, figma_get_pages, figma_get_node (all properties: fills, strokes, effects, auto-layout, text, component props), figma_search (by name, text, node type, subtree), figma_get_texts and figma_get_styles (shared styles and variables). **Render** - figma_render_node draws any node (or a named layer inside it) to PNG without Figma: real fonts from baked glyph outlines, photos, instances with overrides, color variables. Use it as the visual reference to implement a design and to check an implementation against it. Node ids accept the node-id from Figma URLs. **Storage** - imported documents are kept in the organization's Studio Library, under figma-file/; nothing to configure. **Figma connection (optional)** - bind your figma MCP connection (FIGMA) to see the file name and thumbnail when pasting its link, and get `stale: true` in figma_list_files when the design changed after the import. **Limits** - snapshot of the moment of export (re-import to refresh); no comments.",
+        "configuration_state": {}
+      }
+    },
+    "server": {
+      "name": "figma-file",
+      "title": "Figma File",
+      "description": "Lê arquivos do Figma exportados como .fig (web ou desktop): páginas, camadas, textos, estilos e componentes, sem API nem rate limit.",
+      "icons": [
+        {
+          "src": "https://static.figma.com/app/icon/1/icon-192.png"
+        }
+      ],
+      "remotes": [
+        {
+          "type": "HTTP",
+          "url": "https://figma-file.deco.site/api/mcp",
+          "name": "figma-file",
+          "title": "Figma File",
+          "description": "Lê arquivos do Figma exportados como .fig (web ou desktop): páginas, camadas, textos, estilos e componentes, sem API nem rate limit."
+        }
+      ]
+    }
+  },
+  {
     "id": "deco/flux",
     "title": "FLUX Image Generation",
     "description": "Generate images using Black Forest Labs FLUX models. Supports text-to-image generation with multiple FLUX model variants.",
