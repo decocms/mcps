@@ -34,3 +34,14 @@ describe("registry verification", () => {
     ).toBe(false);
   });
 });
+
+test("a new install starts with the app's configuration_state, even empty", () => {
+  const withState = buildRegistryData({
+    ...app,
+    connection: { ...app.connection, configuration_state: {} },
+  });
+  expect(withState._meta?.["mcp.mesh"]?.configuration_state).toEqual({});
+  expect(buildRegistryData(app)._meta?.["mcp.mesh"]).not.toHaveProperty(
+    "configuration_state",
+  );
+});
