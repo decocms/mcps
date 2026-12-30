@@ -8,6 +8,7 @@ import {
   CustomDimensionsAndMetricsResponseSchema,
   CustomDimensionSchema,
   CreateCustomDimensionResponseSchema,
+  ArchiveCustomDimensionResponseSchema,
 } from "../lib/schemas.ts";
 
 const propertySchema = z
@@ -153,6 +154,57 @@ export const createCustomDimensionTool = (env: Env) =>
       } catch (error) {
         throw new Error(
           `Failed to create custom dimension: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    },
+  });
+
+export const archiveCustomDimensionTool = (env: Env) =>
+  createPrivateTool({
+    id: "archive-custom-dimension",
+    description:
+      "Archives (GA4's only way to remove) a custom dimension, found by parameterName+scope. It disappears from reports and frees a slot in the property's quota. This cannot be undone from the API: the dimension's collected data stops showing, and the parameterName cannot be re-registered right away. Only call it when a human asked to archive this exact dimension. Requires the analytics.edit scope (reconnect if the connection predates this tool).",
+    inputSchema: z.object({
+      property: propertySchema,
+      parameterName: z
+        .string()
+        .min(1)
+        .describe(
+          "parameterName of the dimension to archive (e.g. 'exp_plp_ia').",
+        ),
+      scope: z
+        .enum(["EVENT", "USER", "ITEM"])
+        .describe("Scope of the dimension to archive."),
+    }),
+    outputSchema: ArchiveCustomDimensionResponseSchema,
+    execute: async ({ context: args }) => {
+      const client = GaClient.fromEnv(env);
+      try {
+        const property = resolveProperty(env, args.property);
+        const existing = (await client.listCustomDimensions(property)) as {
+          customDimensions?: Array<{
+            name?: string;
+            parameterName?: string;
+            scope?: string;
+          }>;
+        };
+        const found = existing.customDimensions?.find(
+          (d) =>
+            d.parameterName === args.parameterName && d.scope === args.scope,
+        );
+        if (!found?.name) {
+          throw new Error(
+            `No active ${args.scope} custom dimension with parameterName "${args.parameterName}" (it may already be archived).`,
+          );
+        }
+        await client.archiveCustomDimension(found.name);
+        return ArchiveCustomDimensionResponseSchema.parse({
+          archived: true,
+          dimension: found,
+        });
+      } catch (error) {
+        throw new Error(
+          `Failed to archive custom dimension: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     },

@@ -115,6 +115,11 @@ export const CreateCustomDimensionResponseSchema = z.object({
   dimension: CustomDimensionSchema,
 });
 
+export const ArchiveCustomDimensionResponseSchema = z.object({
+  archived: z.boolean(),
+  dimension: CustomDimensionSchema,
+});
+
 export const CustomDimensionsAndMetricsResponseSchema = z.object({
   /** Result of listCustomDimensions — `{ customDimensions: [...] }` */
   dimensions: CustomDimensionsListSchema,
