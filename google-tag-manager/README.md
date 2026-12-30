@@ -18,6 +18,12 @@ MCP Server for Google Tag Manager integration. Manage accounts, containers, work
 - **list_workspaces** - List workspaces in a container
 - **get_workspace** - Get details of a specific workspace
 - **create_workspace** - Create a new workspace
+- **get_workspace_status** - Pending changes and merge conflicts of a workspace
+
+### Versions & Publishing
+- **create_workspace_version** - Create a container version from a workspace (not live yet)
+- **get_live_version** - Currently published version (keep its ID for rollback)
+- **publish_version** - Publish a version (makes it live; publishing an older version is the rollback)
 
 ### Tag Management
 - **list_tags** - List tags in a workspace
@@ -395,9 +401,11 @@ google-tag-manager/
 
 This MCP requests the following scopes:
 
-- `https://www.googleapis.com/auth/tagmanager.edit.containers` - Edit containers
-- `https://www.googleapis.com/auth/tagmanager.readonly` - Read-only access
-- `https://www.googleapis.com/auth/tagmanager.manage.accounts` - Account management
+- `https://www.googleapis.com/auth/tagmanager.edit.containers` - Read and edit containers, workspaces, tags, triggers and variables
+- `https://www.googleapis.com/auth/tagmanager.edit.containerversions` - Create container versions (`create_workspace_version`)
+- `https://www.googleapis.com/auth/tagmanager.publish` - Publish container versions (`publish_version`)
+
+Connections authorized before the last two scopes were added keep working for every other tool; reconnect to use `create_workspace_version` / `publish_version`.
 
 ## Common Tag Types
 

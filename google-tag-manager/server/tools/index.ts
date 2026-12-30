@@ -11,6 +11,7 @@
  * - tagTools: Tag management (list, get, create, update, delete)
  * - triggerTools: Trigger management (list, get, create, update, delete)
  * - variableTools: Variable management (list, get, create, update, delete)
+ * - versionTools: Workspace status, create version, live version, publish
  */
 
 import { accountTools } from "./accounts.ts";
@@ -19,6 +20,7 @@ import { workspaceTools } from "./workspaces.ts";
 import { tagTools } from "./tags.ts";
 import { triggerTools } from "./triggers.ts";
 import { variableTools } from "./variables.ts";
+import { versionTools } from "./versions.ts";
 
 // Export all tools from all modules
 export const tools = [
@@ -34,4 +36,6 @@ export const tools = [
   ...triggerTools,
   // Variable management tools
   ...variableTools,
+  // Workspace status, versions and publishing
+  ...versionTools,
 ];

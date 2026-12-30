@@ -25,6 +25,11 @@ import type {
   UpdateTriggerInput,
   CreateVariableInput,
   UpdateVariableInput,
+  WorkspaceStatusResponse,
+  ContainerVersion,
+  ContainerVersionHeader,
+  CreateContainerVersionResponse,
+  PublishContainerVersionResponse,
 } from "./types.ts";
 
 export interface GTMClientConfig {
@@ -189,6 +194,83 @@ export class GTMClient {
         method: "DELETE",
       },
     );
+  }
+
+  /**
+   * Pending changes and merge conflicts of a workspace
+   */
+  async getWorkspaceStatus(
+    accountId: string,
+    containerId: string,
+    workspaceId: string,
+  ): Promise<WorkspaceStatusResponse> {
+    return this.request<WorkspaceStatusResponse>(
+      ENDPOINTS.WORKSPACE_STATUS(accountId, containerId, workspaceId),
+    );
+  }
+
+  /**
+   * Create a container version from a workspace. Google replaces the
+   * workspace with a new one (see newWorkspacePath in the response).
+   */
+  async createVersionFromWorkspace(
+    accountId: string,
+    containerId: string,
+    workspaceId: string,
+    input: { name?: string; notes?: string },
+  ): Promise<CreateContainerVersionResponse> {
+    return this.request<CreateContainerVersionResponse>(
+      ENDPOINTS.WORKSPACE_CREATE_VERSION(accountId, containerId, workspaceId),
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
+  // ==================== Container Version Methods ====================
+
+  /**
+   * Header of the latest container version (published or not)
+   */
+  async getLatestVersionHeader(
+    accountId: string,
+    containerId: string,
+  ): Promise<ContainerVersionHeader> {
+    return this.request<ContainerVersionHeader>(
+      ENDPOINTS.VERSION_HEADER_LATEST(accountId, containerId),
+    );
+  }
+
+  /**
+   * Get the live (published) container version
+   */
+  async getLiveVersion(
+    accountId: string,
+    containerId: string,
+  ): Promise<ContainerVersion> {
+    return this.request<ContainerVersion>(
+      ENDPOINTS.VERSION_LIVE(accountId, containerId),
+    );
+  }
+
+  /**
+   * Publish a container version. When fingerprint is given, Google rejects
+   * the call if the version changed since it was read.
+   */
+  async publishVersion(
+    accountId: string,
+    containerId: string,
+    containerVersionId: string,
+    fingerprint?: string,
+  ): Promise<PublishContainerVersionResponse> {
+    const url = new URL(
+      ENDPOINTS.VERSION_PUBLISH(accountId, containerId, containerVersionId),
+    );
+    if (fingerprint) url.searchParams.set("fingerprint", fingerprint);
+    return this.request<PublishContainerVersionResponse>(url.toString(), {
+      method: "POST",
+    });
   }
 
   // ==================== Tag Methods ====================
